@@ -3,11 +3,23 @@
 
 name: Build
 
+# Changes that only touch the website or the docs don't need a new build. Path filters
+# are not evaluated for tag pushes, so a version tag always builds and publishes.
 on:
   push:
     branches: [main]
     tags: ['v*']   # a version tag also publishes a GitHub release (job "release")
+    paths-ignore:
+      - 'site/**'
+      - 'docs/**'
+      - 'README.md'
+      - '.github/workflows/pages.yml'
   pull_request:
+    paths-ignore:
+      - 'site/**'
+      - 'docs/**'
+      - 'README.md'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 jobs:
