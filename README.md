@@ -34,7 +34,8 @@ Qt 6 and PJSIP.
 - SIP over UDP and TCP (TLS is planned); several accounts, one active, switched from the
   header or the tray menu
 - Calls: dial pad, hold, mute, DTMF for voice menus (RFC 2833 with automatic SIP INFO fallback;
-  digits can be typed on the keyboard during a call), key tones
+  digits can be typed on the keyboard during a call), key tones; if a call doesn't go through,
+  the dial screen says why (busy, number not found, declined, no common codec, …)
 - Incoming call popup on top of other windows, even when the app is hidden in the tray;
   ringtone for incoming calls and ringback while the other side is ringing
 - Live microphone and speaker level meters and the active codec during a call
@@ -146,7 +147,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROAD
 - SIP через UDP і TCP (TLS у планах); кілька акаунтів, один активний, перемикання в шапці або
   в меню трею
 - Дзвінки: номеронабирач, hold, mute, DTMF для голосових меню (RFC 2833 з автоматичним переходом
-  на SIP INFO; цифри можна вводити з клавіатури під час розмови), тони клавіш
+  на SIP INFO; цифри можна вводити з клавіатури під час розмови), тони клавіш; якщо дзвінок не
+  пройшов, екран набору пояснює чому (зайнято, номер не знайдено, відхилено, немає спільного кодека…)
 - Спливаюче вікно вхідного дзвінка поверх інших вікон, навіть коли застосунок у треї;
   мелодія вхідного дзвінка і гудки, поки викликається співрозмовник
 - Шкали рівня мікрофона й динаміка та активний кодек під час розмови
