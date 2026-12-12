@@ -107,10 +107,15 @@ public:
                 m_service.postCallState(info.id, CallSession::Ringing);
             break;
         case PJSIP_INV_STATE_CONFIRMED:
+            m_answered = true;
             m_service.postCallState(info.id, CallSession::Active);
             break;
         case PJSIP_INV_STATE_DISCONNECTED:
             qCInfo(lcSip) << "call" << info.id << "ended:" << info.lastStatusCode << fromStd(info.lastReason);
+            // A final error response (or a local timeout / transport error, which PJSIP
+            // reports as 408 / 503) to our INVITE: tell the user why the call didn't happen.
+            if (info.role == PJSIP_ROLE_UAC && !m_answered && info.lastStatusCode >= 300)
+                m_service.postCallRejected(info.id, int(info.lastStatusCode), fromStd(info.lastReason));
             m_service.postCallState(info.id, CallSession::Ended);
             m_service.releaseCall(this);
             break;
@@ -193,6 +198,7 @@ private:
     }
 
     PjsipService &m_service;
+    bool m_answered = false; // got a 2xx, so the call really took place
     bool m_muted = false;
     int m_audioIndex = -1;
     QString m_codec;
@@ -664,6 +670,13 @@ void PjsipService::postCallState(int callId, CallSession::State state)
     // Queued, so a state change raised from inside makeCall() reaches PhoneController
     // only after it has created the CallSession for the returned id.
     QMetaObject::invokeMethod(this, [this, callId, state] { emit callStateChanged(callId, state); },
+                              Qt::QueuedConnection);
+}
+
+void PjsipService::postCallRejected(int callId, int statusCode, const QString &reason)
+{
+    // Queued like postCallState(), so it arrives just before the matching Ended state.
+    QMetaObject::invokeMethod(this, [this, callId, statusCode, reason] { emit callRejected(callId, statusCode, reason); },
                               Qt::QueuedConnection);
 }
 

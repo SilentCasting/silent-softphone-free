@@ -85,7 +85,8 @@ Item {
             }
         }
 
-        // Why the last call didn't start, e.g. the sound device could not be opened.
+        // Why the last call didn't start or was rejected, e.g. the sound device could not
+        // be opened, or the line is busy.
         Rectangle {
             id: callErrorBanner
 
@@ -115,7 +116,7 @@ Item {
 
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("The call could not start: %1").arg(Phone.callError)
+                    text: Phone.callError
                     color: Theme.text
                     font.pixelSize: 12
                     wrapMode: Text.WordWrap

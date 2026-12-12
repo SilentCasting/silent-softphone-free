@@ -64,12 +64,21 @@ void SmokeTest::start()
     saveTrayIcons();
 
     // Outgoing call: connect, DTMF, mute, hold, hang up.
-    // A call that cannot start must explain why on the dial screen.
+    // A call that cannot start, or that the other side rejects, must explain why on the
+    // dial screen.
     waitFor(QStringLiteral("registered"), [phone] { return phone->registrationStatus() == QLatin1String("registered"); },
             [phone] { phone->dial(QStringLiteral("fail")); });
     waitFor(QStringLiteral("call error shown"), [phone] { return !phone->callError().isEmpty() && !phone->inCall(); }, {});
     after(kSettleMs, QStringLiteral("call error screenshot"), [this, phone] {
         screenshot(QStringLiteral("0-call-error-light"));
+        phone->clearCallError();
+        phone->dial(QStringLiteral("busy"));
+    });
+    waitFor(QStringLiteral("rejected call explained"), [phone] {
+        return !phone->inCall() && phone->callError().contains(QLatin1String("busy"), Qt::CaseInsensitive);
+    }, {});
+    after(kSettleMs, QStringLiteral("rejected call screenshot"), [this, phone] {
+        screenshot(QStringLiteral("0-call-rejected-light"));
         phone->clearCallError();
         phone->dial(QStringLiteral("1002"));
     });

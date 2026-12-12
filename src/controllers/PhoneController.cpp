@@ -33,7 +33,10 @@ PhoneController::PhoneController(ISipService *sip, AccountManager *accounts, Cal
     connect(m_sip, &ISipService::registrationStateChanged, this, &PhoneController::onRegistrationStateChanged);
     connect(m_sip, &ISipService::incomingCall, this, &PhoneController::onIncomingCall);
     connect(m_sip, &ISipService::callStateChanged, this, &PhoneController::onCallStateChanged);
-    connect(m_sip, &ISipService::callFailed, this, &PhoneController::setCallError);
+    connect(m_sip, &ISipService::callFailed, this, [this](const QString &reason) {
+        setCallError(tr("The call could not start: %1").arg(reason));
+    });
+    connect(m_sip, &ISipService::callRejected, this, &PhoneController::onCallRejected);
     connect(m_settings, &CallSettings::changed, this, &PhoneController::updateCallTone);
     connect(m_accounts, &AccountManager::activeAccountChanged, this, &PhoneController::registerAccount);
     // The registered address is part of the status text.
@@ -110,8 +113,10 @@ void PhoneController::answer()
 
 void PhoneController::hangup()
 {
-    if (m_call)
-        m_sip->hangup(m_call->callId());
+    if (!m_call)
+        return;
+    m_localHangup = true;
+    m_sip->hangup(m_call->callId());
 }
 
 void PhoneController::toggleHold()
@@ -205,6 +210,48 @@ void PhoneController::onCallStateChanged(int callId, CallSession::State state)
         updateCallTone();
 }
 
+void PhoneController::onCallRejected(int callId, int statusCode, const QString &reason)
+{
+    if (!m_call || m_call->callId() != callId || m_call->direction() != CallSession::Outgoing || m_localHangup)
+        return;
+    setCallError(describeRejection(statusCode, reason));
+}
+
+QString PhoneController::describeRejection(int statusCode, const QString &reason)
+{
+    const QString status = reason.isEmpty() ? QString::number(statusCode)
+                                            : QStringLiteral("%1 %2").arg(statusCode).arg(reason);
+    switch (statusCode) {
+    case 401:
+    case 407:
+        return tr("The PBX did not accept the account credentials; check the username and password (%1).").arg(status);
+    case 403:
+        return tr("The PBX does not allow this call (%1).").arg(status);
+    case 404:
+    case 604:
+        return tr("The number was not found (%1).").arg(status);
+    case 408:
+        return tr("No response from the PBX or the other side (%1).").arg(status);
+    case 410:
+        return tr("The number is no longer in service (%1).").arg(status);
+    case 480:
+        return tr("The other side is not available right now (%1).").arg(status);
+    case 484:
+        return tr("The number is incomplete (%1).").arg(status);
+    case 486:
+    case 600:
+        return tr("The line is busy (%1).").arg(status);
+    case 488:
+    case 606:
+        return tr("The other side doesn't support any of the enabled audio codecs (%1).").arg(status);
+    case 503:
+        return tr("The PBX or the network is unavailable (%1).").arg(status);
+    case 603:
+        return tr("The call was declined (%1).").arg(status);
+    }
+    return tr("The call failed (%1).").arg(status);
+}
+
 void PhoneController::pollCallMedia()
 {
     if (!m_call)
@@ -227,6 +274,7 @@ QString PhoneController::toSipUri(const QString &target) const
 void PhoneController::setCurrentCall(CallSession *call)
 {
     m_call = call;
+    m_localHangup = false;
     if (call)
         m_mediaPoll.start();
     else

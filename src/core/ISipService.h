@@ -54,4 +54,7 @@ signals:
     void callStateChanged(int callId, CallSession::State state);
     // makeCall() could not start the call; reason is shown to the user.
     void callFailed(const QString &reason);
+    // An outgoing call ended before it was answered, with a final SIP status of 300 or
+    // higher (busy, not found, declined, timeout, ...). Emitted before the call's Ended state.
+    void callRejected(int callId, int statusCode, const QString &reason);
 };

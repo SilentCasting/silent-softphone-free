@@ -49,6 +49,7 @@ private:
 
     void setRegistrationState(RegistrationState state, const QString &reason = {});
     void postCallState(int callId, CallSession::State state);
+    void postCallRejected(int callId, int statusCode, const QString &reason);
     void handleIncomingCall(PjAccount &account, int callId);
     void releaseCall(PjCall *call);
     PjCall *findCall(int callId) const;

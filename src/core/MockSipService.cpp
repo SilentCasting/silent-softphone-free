@@ -14,6 +14,7 @@ namespace {
 constexpr int kRegisterDelayMs = 900;
 constexpr int kRemoteRingDelayMs = 1200;
 constexpr int kRemoteAnswerDelayMs = 3500;
+constexpr int kRemoteBusyDelayMs = 2500;
 constexpr int kLocalAnswerDelayMs = 300;
 constexpr int kHoldDelayMs = 200;
 constexpr int kMissedTimeoutMs = 30000;
@@ -80,8 +81,18 @@ int MockSipService::makeCall(const QString &uri)
 
     const int callId = m_nextCallId++;
     m_liveCalls.insert(callId);
-    m_answeredCalls.insert(callId);
     emitStateLater(callId, CallSession::Ringing, kRemoteRingDelayMs);
+    // Dialing "busy" simulates a call the other side rejects after ringing.
+    if (sipUserPart(uri) == QLatin1String("busy")) {
+        QTimer::singleShot(kRemoteBusyDelayMs, this, [this, callId] {
+            if (!m_liveCalls.remove(callId))
+                return; // hung up meanwhile
+            emit callRejected(callId, 486, QStringLiteral("Busy Here"));
+            endCall(callId);
+        });
+        return callId;
+    }
+    m_answeredCalls.insert(callId);
     emitStateLater(callId, CallSession::Active, kRemoteAnswerDelayMs);
     return callId;
 }

@@ -24,7 +24,7 @@ class PhoneController : public QObject
     Q_PROPERTY(QString registrationText READ registrationText NOTIFY registrationChanged)
     Q_PROPERTY(CallSession *currentCall READ currentCall NOTIFY currentCallChanged)
     Q_PROPERTY(bool inCall READ inCall NOTIFY currentCallChanged)
-    // Why the last call could not start; empty when there is nothing to report.
+    // Why the last call could not start or was rejected; empty when there is nothing to report.
     Q_PROPERTY(QString callError READ callError NOTIFY callErrorChanged)
 
 public:
@@ -61,9 +61,11 @@ private:
     void onRegistrationStateChanged(ISipService::RegistrationState state, const QString &reason);
     void onIncomingCall(int callId, const QString &remoteUri, const QString &remoteName);
     void onCallStateChanged(int callId, CallSession::State state);
+    void onCallRejected(int callId, int statusCode, const QString &reason);
     void pollCallMedia();
     void setCallError(const QString &error);
     void updateCallTone();
+    static QString describeRejection(int statusCode, const QString &reason);
 
     QString toSipUri(const QString &target) const;
     void setCurrentCall(CallSession *call);
@@ -81,6 +83,8 @@ private:
     QTimer m_mediaPoll;
     QString m_callError;
     CallTone m_tone = CallTone::None;
+    // The user hung up the current call, so its end (e.g. 487 after CANCEL) is no error.
+    bool m_localHangup = false;
     // Account switched during a call; re-register once the call ends.
     bool m_registrationPending = false;
 };
