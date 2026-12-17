@@ -63,6 +63,8 @@ void seedDemoData(ContactModel *contacts, CallHistoryModel *history)
 
     const QDateTime now = QDateTime::currentDateTime();
     history->addRecord({ QStringLiteral("Support Line"), QStringLiteral("700"), CallRecord::Kind::Outgoing, now.addDays(-1), 452 });
+    history->addRecord({ QStringLiteral("Maria Bondar"), QStringLiteral("+380501112233"), CallRecord::Kind::Outgoing,
+                         now.addSecs(-5 * 3600), 0, 480, QStringLiteral("Temporarily Unavailable") });
     history->addRecord({ QString(), QStringLiteral("+380441234567"), CallRecord::Kind::Missed, now.addSecs(-3 * 3600), 0 });
     history->addRecord({ QStringLiteral("Olena Kovalenko"), QStringLiteral("1002"), CallRecord::Kind::Incoming, now.addSecs(-25 * 60), 184 });
 }

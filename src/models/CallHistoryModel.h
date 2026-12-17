@@ -16,6 +16,8 @@ struct CallRecord
     Kind kind = Kind::Outgoing;
     QDateTime startedAt;
     int durationSec = 0;
+    int statusCode = 0; // final SIP status of a failed call; 0 when the call didn't fail
+    QString statusReason;
 };
 
 // Newest-first call log, capped at the most recent records. Saved as JSON to storageFile
@@ -25,7 +27,15 @@ class CallHistoryModel : public QAbstractListModel
     Q_OBJECT
 
 public:
-    enum Role { NameRole = Qt::UserRole + 1, NumberRole, KindRole, TimeTextRole, DurationTextRole };
+    enum Role {
+        NameRole = Qt::UserRole + 1,
+        NumberRole,
+        KindRole,
+        TimeTextRole,
+        DurationTextRole,
+        StatusTextRole,  // "486 Busy Here"; empty unless the call failed
+        FailureTextRole, // the same, explained to the user
+    };
 
     explicit CallHistoryModel(const QString &storageFile = {}, QObject *parent = nullptr);
 

@@ -4,6 +4,7 @@
 #include "models/CallHistoryModel.h"
 
 #include "core/Format.h"
+#include "core/SipStatus.h"
 
 #include <QDebug>
 #include <QFile>
@@ -69,6 +70,8 @@ void CallHistoryModel::load()
         record.kind = kindFromName(object.value(QLatin1String("kind")).toString());
         record.startedAt = QDateTime::fromString(object.value(QLatin1String("startedAt")).toString(), Qt::ISODate);
         record.durationSec = object.value(QLatin1String("duration")).toInt();
+        record.statusCode = object.value(QLatin1String("statusCode")).toInt();
+        record.statusReason = object.value(QLatin1String("statusReason")).toString();
         if (!record.number.isEmpty() && m_records.size() < kMaxRecords)
             m_records.append(record);
     }
@@ -80,13 +83,18 @@ void CallHistoryModel::save() const
         return;
     QJsonArray items;
     for (const CallRecord &record : m_records) {
-        items.append(QJsonObject{
+        QJsonObject item{
             { QStringLiteral("name"), record.name },
             { QStringLiteral("number"), record.number },
             { QStringLiteral("kind"), kindName(record.kind) },
             { QStringLiteral("startedAt"), record.startedAt.toString(Qt::ISODate) },
             { QStringLiteral("duration"), record.durationSec },
-        });
+        };
+        if (record.statusCode != 0) {
+            item.insert(QStringLiteral("statusCode"), record.statusCode);
+            item.insert(QStringLiteral("statusReason"), record.statusReason);
+        }
+        items.append(item);
     }
     QSaveFile file(m_storageFile);
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(items).toJson()) < 0 || !file.commit())
@@ -110,7 +118,10 @@ QVariant CallHistoryModel::data(const QModelIndex &index, int role) const
     case NumberRole:       return record.number;
     case KindRole:         return kindName(record.kind);
     case TimeTextRole:     return timeText(record.startedAt);
-    case DurationTextRole: return record.kind == CallRecord::Kind::Missed ? QString() : formatDuration(record.durationSec);
+    case DurationTextRole: return record.kind == CallRecord::Kind::Missed || record.statusCode != 0
+                                ? QString() : formatDuration(record.durationSec);
+    case StatusTextRole:   return record.statusCode == 0 ? QString() : sipStatusText(record.statusCode, record.statusReason);
+    case FailureTextRole:  return record.statusCode == 0 ? QString() : describeSipFailure(record.statusCode, record.statusReason);
     }
     return {};
 }
@@ -123,6 +134,8 @@ QHash<int, QByteArray> CallHistoryModel::roleNames() const
         { KindRole, "kind" },
         { TimeTextRole, "timeText" },
         { DurationTextRole, "durationText" },
+        { StatusTextRole, "statusText" },
+        { FailureTextRole, "failureText" },
     };
 }
 

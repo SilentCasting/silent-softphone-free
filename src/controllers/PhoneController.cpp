@@ -4,6 +4,7 @@
 #include "controllers/PhoneController.h"
 
 #include "core/CallSession.h"
+#include "core/SipStatus.h"
 #include "models/CallHistoryModel.h"
 #include "models/ContactModel.h"
 #include "settings/AccountManager.h"
@@ -214,42 +215,8 @@ void PhoneController::onCallRejected(int callId, int statusCode, const QString &
 {
     if (!m_call || m_call->callId() != callId || m_call->direction() != CallSession::Outgoing || m_localHangup)
         return;
-    setCallError(describeRejection(statusCode, reason));
-}
-
-QString PhoneController::describeRejection(int statusCode, const QString &reason)
-{
-    const QString status = reason.isEmpty() ? QString::number(statusCode)
-                                            : QStringLiteral("%1 %2").arg(statusCode).arg(reason);
-    switch (statusCode) {
-    case 401:
-    case 407:
-        return tr("The PBX did not accept the account credentials; check the username and password (%1).").arg(status);
-    case 403:
-        return tr("The PBX does not allow this call (%1).").arg(status);
-    case 404:
-    case 604:
-        return tr("The number was not found (%1).").arg(status);
-    case 408:
-        return tr("No response from the PBX or the other side (%1).").arg(status);
-    case 410:
-        return tr("The number is no longer in service (%1).").arg(status);
-    case 480:
-        return tr("The other side is not available right now (%1).").arg(status);
-    case 484:
-        return tr("The number is incomplete (%1).").arg(status);
-    case 486:
-    case 600:
-        return tr("The line is busy (%1).").arg(status);
-    case 488:
-    case 606:
-        return tr("The other side doesn't support any of the enabled audio codecs (%1).").arg(status);
-    case 503:
-        return tr("The PBX or the network is unavailable (%1).").arg(status);
-    case 603:
-        return tr("The call was declined (%1).").arg(status);
-    }
-    return tr("The call failed (%1).").arg(status);
+    m_call->setFailure(statusCode, reason); // goes to the history when the call ends
+    setCallError(describeSipFailure(statusCode, reason));
 }
 
 void PhoneController::pollCallMedia()
@@ -292,6 +259,8 @@ void PhoneController::finishCurrentCall()
     record.number = call->number();
     record.startedAt = call->startedAt();
     record.durationSec = call->duration();
+    record.statusCode = call->failureCode();
+    record.statusReason = call->failureReason();
     if (call->direction() == CallSession::Outgoing)
         record.kind = CallRecord::Kind::Outgoing;
     else

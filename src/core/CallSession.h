@@ -59,6 +59,9 @@ public:
     bool isOnHold() const { return m_state == Held; }
     bool isMuted() const { return m_muted; }
     bool wasAnswered() const { return m_answeredAt.isValid(); }
+    // Final SIP status if the call was rejected; 0 when it didn't fail.
+    int failureCode() const { return m_failureCode; }
+    QString failureReason() const { return m_failureReason; }
 
     QDateTime startedAt() const { return m_startedAt; }
     int duration() const { return m_duration; }
@@ -70,6 +73,7 @@ public:
 
     void setState(State state);
     void setMuted(bool muted);
+    void setFailure(int statusCode, const QString &reason);
     void setMedia(const CallMediaInfo &media);
 
 signals:
@@ -86,6 +90,8 @@ private:
 
     State m_state;
     bool m_muted = false;
+    int m_failureCode = 0;
+    QString m_failureReason;
     QDateTime m_startedAt;
     QDateTime m_answeredAt;
     int m_duration = 0;

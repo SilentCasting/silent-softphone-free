@@ -40,8 +40,8 @@ Qt 6 and PJSIP.
   ringtone for incoming calls and ringback while the other side is ringing
 - Live microphone and speaker level meters and the active codec during a call
 - Codec list: enable, disable and reorder (G.722 and G.711 A-law/µ-law by default)
-- Contacts with search; call history with incoming, outgoing and missed calls; both are saved
-  between launches
+- Contacts with search; call history with incoming, outgoing and missed calls, and the SIP
+  status of calls that failed; both are saved between launches
 - Tray icon with registration status and missed calls; closing the window keeps the app
   running in the tray; optional start with the system
 - Light, dark and system themes; compact and wide layouts
@@ -153,8 +153,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROAD
   мелодія вхідного дзвінка і гудки, поки викликається співрозмовник
 - Шкали рівня мікрофона й динаміка та активний кодек під час розмови
 - Список кодеків: увімкнення, вимкнення, порядок (за замовчуванням G.722 і G.711 A-law/µ-law)
-- Контакти з пошуком; історія вхідних, вихідних і пропущених дзвінків; обидва зберігаються
-  між запусками
+- Контакти з пошуком; історія вхідних, вихідних і пропущених дзвінків із SIP-статусом невдалих;
+  контакти й історія зберігаються між запусками
 - Іконка в треї зі статусом реєстрації та пропущеними; закриття вікна залишає застосунок
   працювати в треї; автозапуск разом із системою
 - Світла, темна та системна теми; компактний і широкий макети

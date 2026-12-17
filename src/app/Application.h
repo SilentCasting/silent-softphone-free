@@ -41,6 +41,7 @@ public:
     ThemeManager *theme() const { return m_theme; }
     Diagnostics *diagnostics() const { return m_diagnostics; }
     TrayController *tray() const { return m_tray; }
+    CallHistoryModel *history() const { return m_history; }
 
     // Asks the OS for the permissions calls need (macOS: microphone, notifications).
     void requestPermissions();

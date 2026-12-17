@@ -74,6 +74,12 @@ void CallSession::setMuted(bool muted)
     emit mutedChanged();
 }
 
+void CallSession::setFailure(int statusCode, const QString &reason)
+{
+    m_failureCode = statusCode;
+    m_failureReason = reason;
+}
+
 void CallSession::setMedia(const CallMediaInfo &media)
 {
     m_media = media;

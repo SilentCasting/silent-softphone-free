@@ -62,11 +62,17 @@ Item {
                 required property string kind
                 required property string timeText
                 required property string durationText
+                required property string statusText  // "486 Busy Here"; only for failed calls
+                required property string failureText
 
                 width: ListView.view.width
                 height: 60
                 hoverEnabled: true
                 onDoubleClicked: Phone.dial(number)
+
+                ToolTip.visible: hovered && !callButton.hovered && failureText.length > 0
+                ToolTip.text: failureText
+                ToolTip.delay: 600
 
                 background: Rectangle {
                     radius: 10
@@ -94,12 +100,27 @@ Item {
                             elide: Text.ElideRight
                         }
 
-                        Label {
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: row.name ? row.number : root.kindLabel(row.kind)
-                            color: Theme.textMuted
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
+                            spacing: 8
+
+                            Label {
+                                Layout.fillWidth: !status.visible
+                                text: row.name ? row.number : root.kindLabel(row.kind)
+                                color: Theme.textMuted
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
+
+                            Label {
+                                id: status
+                                visible: row.statusText.length > 0
+                                Layout.fillWidth: true
+                                text: row.statusText
+                                color: Theme.danger
+                                font.pixelSize: 12
+                                elide: Text.ElideRight
+                            }
                         }
                     }
 
@@ -122,6 +143,7 @@ Item {
                     }
 
                     IconButton {
+                        id: callButton
                         iconName: "call"
                         iconColor: Theme.success
                         tooltip: qsTr("Call back")

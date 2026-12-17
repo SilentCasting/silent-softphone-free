@@ -29,6 +29,8 @@ qt_add_executable(SilentSoftphoneFree
     src/core/Format.h
     src/core/SipAccount.h
     src/core/SipTypes.h
+    src/core/SipStatus.h
+    src/core/SipStatus.cpp
     src/core/CallSession.h
     src/core/CallSession.cpp
     src/core/ISipService.h

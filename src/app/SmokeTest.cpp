@@ -7,16 +7,19 @@
 #include "app/Diagnostics.h"
 #include "controllers/PhoneController.h"
 #include "core/CallSession.h"
+#include "models/CallHistoryModel.h"
 #include "ui/ThemeManager.h"
 #include "ui/TrayController.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QImage>
 #include <QPainter>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QTemporaryDir>
 
 #include <cstdio>
 
@@ -34,6 +37,37 @@ void messageHandler(QtMsgType type, const QMessageLogContext &, const QString &m
     std::fflush(stderr);
     if (type != QtDebugMsg && type != QtInfoMsg && message.contains(QLatin1String(".qml")))
         ++g_qmlWarnings;
+}
+
+QString historyValue(const CallHistoryModel *history, int row, int role)
+{
+    return history->data(history->index(row), role).toString();
+}
+
+// The mock backend saves nothing, so check the history file on its own: entries written
+// before status codes existed still load, and a failed call keeps its code after a restart.
+bool historyStorageWorks()
+{
+    const QTemporaryDir directory;
+    const QString path = directory.filePath(QStringLiteral("history.json"));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(R"([{"name":"","number":"1001","kind":"outgoing","startedAt":"2026-01-01T10:00:00","duration":5}])");
+    file.close();
+    {
+        CallHistoryModel history(path);
+        CallRecord failed;
+        failed.number = QStringLiteral("1002");
+        failed.statusCode = 404;
+        failed.statusReason = QStringLiteral("Not Found");
+        history.addRecord(failed);
+    }
+    const CallHistoryModel history(path);
+    return history.rowCount() == 2
+        && historyValue(&history, 0, CallHistoryModel::StatusTextRole) == QLatin1String("404 Not Found")
+        && historyValue(&history, 1, CallHistoryModel::NumberRole) == QLatin1String("1001")
+        && historyValue(&history, 1, CallHistoryModel::StatusTextRole).isEmpty();
 }
 
 } // namespace
@@ -57,11 +91,14 @@ void SmokeTest::installMessageHandler()
 void SmokeTest::start()
 {
     PhoneController *phone = m_application.phone();
+    const CallHistoryModel *history = m_application.history();
     ThemeManager *theme = m_application.theme();
     const ThemeManager::Mode originalTheme = theme->mode();
 
     theme->setMode(ThemeManager::Light);
     saveTrayIcons();
+
+    waitFor(QStringLiteral("history storage"), [] { return historyStorageWorks(); }, {});
 
     // Outgoing call: connect, DTMF, mute, hold, hang up.
     // A call that cannot start, or that the other side rejects, must explain why on the
@@ -76,6 +113,11 @@ void SmokeTest::start()
     });
     waitFor(QStringLiteral("rejected call explained"), [phone] {
         return !phone->inCall() && phone->callError().contains(QLatin1String("busy"), Qt::CaseInsensitive);
+    }, {});
+    waitFor(QStringLiteral("rejected call has its code in history"), [history] {
+        return historyValue(history, 0, CallHistoryModel::NumberRole) == QLatin1String("busy")
+            && historyValue(history, 0, CallHistoryModel::StatusTextRole) == QLatin1String("486 Busy Here")
+            && historyValue(history, 0, CallHistoryModel::DurationTextRole).isEmpty();
     }, {});
     after(kSettleMs, QStringLiteral("rejected call screenshot"), [this, phone] {
         screenshot(QStringLiteral("0-call-rejected-light"));
@@ -92,6 +134,11 @@ void SmokeTest::start()
     waitFor(QStringLiteral("call on hold"), [this] { return callIn(CallSession::Held); },
             [phone] { phone->hangup(); });
 
+    waitFor(QStringLiteral("successful call has no code in history"), [history] {
+        return historyValue(history, 0, CallHistoryModel::NumberRole) == QLatin1String("1002")
+            && historyValue(history, 0, CallHistoryModel::StatusTextRole).isEmpty();
+    }, {});
+
     // Incoming call: the popup must appear; answer, then hang up.
     waitFor(QStringLiteral("idle after first call"), [this] { return idle(); },
             [this] { m_application.diagnostics()->simulateIncomingCall(); });
@@ -106,8 +153,12 @@ void SmokeTest::start()
                 phone->hangup();
             });
 
-    // Settings with a ComboBox popup open, in both themes.
-    waitFor(QStringLiteral("idle after incoming call"), [this] { return idle(); }, [this] {
+    waitFor(QStringLiteral("idle after incoming call"), [this] { return idle(); },
+            [this] { setRootProperty("currentTab", 2); });
+
+    // History, then Settings with a ComboBox popup open, in both themes.
+    after(kSettleMs, QStringLiteral("history light"), [this] {
+        screenshot(QStringLiteral("3-history-light"));
         setRootProperty("height", 2300);
         setRootProperty("currentTab", 3);
         setComboPopupOpen("transportBox", true);

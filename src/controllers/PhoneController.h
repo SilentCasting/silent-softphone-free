@@ -65,7 +65,6 @@ private:
     void pollCallMedia();
     void setCallError(const QString &error);
     void updateCallTone();
-    static QString describeRejection(int statusCode, const QString &reason);
 
     QString toSipUri(const QString &target) const;
     void setCurrentCall(CallSession *call);
