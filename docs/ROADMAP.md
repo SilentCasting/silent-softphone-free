@@ -19,6 +19,7 @@ and a modern look with light and dark themes. Free and open source.
 - Contacts with search, call history, both saved between launches
 - Ringtone for incoming calls, ringback for outgoing calls
 - Readable reason when an outgoing call is rejected (busy, not found, declined, …)
+- SIP status of failed calls in the call history
 - Tray icon with status and missed calls, close to tray, start with the system
 - Light, dark and system themes; adaptive layout
 - SIP log file
@@ -66,6 +67,7 @@ and a modern look with light and dark themes. Free and open source.
 - Контакти з пошуком, історія дзвінків; обидва зберігаються між запусками
 - Мелодія вхідного дзвінка, гудки для вихідного
 - Зрозуміла причина, якщо вихідний дзвінок відхилено (зайнято, номер не знайдено, відхилено…)
+- SIP-статус невдалих дзвінків в історії
 - Іконка в треї зі статусом і пропущеними, закриття в трей, автозапуск
 - Світла, темна та системна теми; адаптивний макет
 - SIP-журнал у файл
