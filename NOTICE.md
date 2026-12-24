@@ -49,6 +49,7 @@ under its own license.
 | libresample 1.7 (bundled with PJSIP) | Sample-rate conversion | LGPL-2.1-or-later |
 | WebRTC audio processing (bundled with PJSIP, Windows) | Echo cancellation | BSD-3-Clause, The WebRTC project authors |
 | libyuv (bundled with PJSIP) | Built with PJSIP; not used (no video) | BSD-3-Clause, The LibYuv Project Authors |
+| Microsoft Visual C++ runtime (Windows) | Redistributable libraries, shipped unmodified next to the app | Microsoft Visual Studio license terms |
 | [Material Design icons](https://github.com/google/material-design-icons) | Icon shapes in `qml/Icon.qml` and the app icon | Apache-2.0, Google |
 
 Excluded on purpose: the G.722.1 (Polycom) and iLBC (RFC 3951) codecs that ship with PJSIP,

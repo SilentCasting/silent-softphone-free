@@ -113,7 +113,14 @@ jobs:
         run: |
           mkdir -p dist/SilentSoftphoneFree
           cp build/Release/SilentSoftphoneFree.exe LICENSE NOTICE.md dist/SilentSoftphoneFree/
-          windeployqt --release --qmldir qml --no-translations dist/SilentSoftphoneFree/SilentSoftphoneFree.exe
+          # windeployqt adds the Visual C++ installer and the DXC compiler only if it finds
+          # Visual Studio in the environment, which depends on the PJSIP cache. Leave both out.
+          windeployqt --release --qmldir qml --no-translations --no-compiler-runtime \
+            --no-system-dxc-compiler dist/SilentSoftphoneFree/SilentSoftphoneFree.exe
+          # The Visual C++ runtime goes next to the app: not every computer has it installed.
+          vs="$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)"
+          crt="$(ls -d "$(cygpath -u "$vs")"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -n 1)"
+          cp "$crt"/*.dll dist/SilentSoftphoneFree/
           (cd dist && 7z a -tzip -bso0 SilentSoftphoneFree-Windows-x64.zip SilentSoftphoneFree)
           rm -rf dist/SilentSoftphoneFree
 
@@ -139,6 +146,9 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/package"
           7z x -bso0 -o"$RUNNER_TEMP/package" dist/SilentSoftphoneFree-Windows-x64.zip
+          for dll in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do
+            test -f "$RUNNER_TEMP/package/SilentSoftphoneFree/$dll" || { echo "$dll is missing"; exit 1; }
+          done
           "$RUNNER_TEMP/package/SilentSoftphoneFree/SilentSoftphoneFree.exe" --sip-check
 
       - name: Check package (macOS)
