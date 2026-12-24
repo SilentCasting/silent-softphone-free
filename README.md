@@ -26,7 +26,7 @@ A lightweight, free and open-source SIP softphone for Windows and macOS<br>
 A lightweight, free and open-source SIP softphone for **Windows** and **macOS**, built with
 Qt 6 and PJSIP.
 
-> **Status:** early development, v0.1.0. Builds are not code-signed yet (see
+> **Status:** early development. Builds are not code-signed yet (see
 > [Download](#download)).
 
 ### Features
@@ -178,7 +178,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROAD
 
 Легкий, безкоштовний SIP softphone з відкритим кодом для **Windows** і **macOS** на Qt 6 та PJSIP.
 
-> **Статус:** рання розробка, v0.1.0. Збірки поки не підписані (див.
+> **Статус:** рання розробка. Збірки поки не підписані (див.
 > [Завантаження](#завантаження)).
 
 ### Можливості

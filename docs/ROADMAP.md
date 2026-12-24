@@ -9,7 +9,7 @@
 A light, native SIP softphone for Windows and macOS: a compact window, fast dialing, few clicks,
 and a modern look with light and dark themes. Free and open source.
 
-### Done (v0.1–v0.2)
+### Done (v0.1–v0.3)
 
 - SIP registration over UDP, TCP and TLS; multiple accounts with one active
 - Encrypted audio (SRTP); SIP proxy and STUN server per account
@@ -57,7 +57,7 @@ and a modern look with light and dark themes. Free and open source.
 Легкий нативний SIP softphone для Windows і macOS: компактне вікно, швидкий набір, мінімум
 кліків і сучасний вигляд зі світлою та темною темами. Безкоштовний і з відкритим кодом.
 
-### Зроблено (v0.1–v0.2)
+### Зроблено (v0.1–v0.3)
 
 - Реєстрація SIP через UDP, TCP і TLS; кілька акаунтів, один активний
 - Шифрування звуку (SRTP); SIP-проксі та STUN-сервер для кожного акаунта
