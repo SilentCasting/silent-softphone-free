@@ -44,6 +44,7 @@ private:
     RegistrationState m_registrationState = RegistrationState::Unregistered;
     int m_registrationAttempt = 0;
     QString m_domain;
+    bool m_encryptedMedia = false;
     int m_nextCallId = 1;
     QSet<int> m_liveCalls;
     QSet<int> m_answeredCalls;

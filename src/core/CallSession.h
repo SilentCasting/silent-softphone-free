@@ -29,6 +29,7 @@ class CallSession : public QObject
     Q_PROPERTY(qreal sendLevel READ sendLevel NOTIFY mediaChanged)
     Q_PROPERTY(qreal receiveLevel READ receiveLevel NOTIFY mediaChanged)
     Q_PROPERTY(QString codec READ codec NOTIFY mediaChanged)
+    Q_PROPERTY(bool encrypted READ isEncrypted NOTIFY mediaChanged)
 
 public:
     enum Direction { Outgoing, Incoming };
@@ -70,6 +71,7 @@ public:
     qreal sendLevel() const { return m_media.sendLevel; }
     qreal receiveLevel() const { return m_media.receiveLevel; }
     QString codec() const { return m_media.codec; }
+    bool isEncrypted() const { return m_media.encrypted; }
 
     void setState(State state);
     void setMuted(bool muted);

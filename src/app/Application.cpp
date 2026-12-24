@@ -15,6 +15,7 @@
 #include "settings/AccountManager.h"
 #include "settings/CallSettings.h"
 #include "settings/WindowSettings.h"
+#include "ui/FilePicker.h"
 #include "ui/ThemeManager.h"
 #include "ui/TrayController.h"
 
@@ -86,6 +87,7 @@ Application::Application(SipBackend backend, const QString &logFile, QObject *pa
     , m_windowSettings(new WindowSettings(this))
     , m_autoStart(new AutoStart(this))
     , m_permissions(new Permissions(this))
+    , m_filePicker(new FilePicker(this))
     , m_callSettings(new CallSettings(this))
     , m_accounts(new AccountManager(backend == SipBackend::Mock ? AccountManager::Storage::Demo
                                                                 : AccountManager::Storage::Persistent,
@@ -118,6 +120,7 @@ void Application::load(QQmlApplicationEngine &engine, bool startMinimized)
     qmlRegisterSingletonInstance(uri, 1, 0, "WindowSettings", m_windowSettings);
     qmlRegisterSingletonInstance(uri, 1, 0, "AutoStart", m_autoStart);
     qmlRegisterSingletonInstance(uri, 1, 0, "Permissions", m_permissions);
+    qmlRegisterSingletonInstance(uri, 1, 0, "FilePicker", m_filePicker);
     qmlRegisterUncreatableType<CallSession>(uri, 1, 0, "CallSession",
                                             QStringLiteral("Calls are created by PhoneController"));
 

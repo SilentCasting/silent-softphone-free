@@ -31,8 +31,11 @@ Qt 6 and PJSIP.
 
 ### Features
 
-- SIP over UDP and TCP (TLS is planned); several accounts, one active, switched from the
-  header or the tray menu
+- SIP over UDP, TCP and TLS; several accounts, one active, switched from the header or the
+  tray menu
+- Encrypted calls: SRTP, off, optional or required per account, with a lock icon during a call
+  that is really encrypted (see [Encryption, proxy and STUN](#encryption-proxy-and-stun))
+- SIP proxy and STUN server per account, for PBXs behind a proxy or on the internet
 - Calls: dial pad, hold, mute, DTMF for voice menus (RFC 2833 with automatic SIP INFO fallback;
   digits can be typed on the keyboard during a call), key tones; if a call doesn't go through,
   the dial screen says why (busy, number not found, declined, no common codec, …)
@@ -72,10 +75,44 @@ Every release with its notes: [Releases](https://github.com/SilentCasting/silent
   about the **local network** when the PBX is on your LAN. Settings → Permissions shows the
   status of each and opens System Settings if one was refused.
 
+### Encryption, proxy and STUN
+
+All of this is set per account in **Settings → SIP accounts**.
+
+- **TLS** encrypts the signaling. The server certificate is always checked: it must be valid,
+  issued by a trusted CA and match the name in *Domain / server* (or in *SIP proxy*, if one is set).
+  Wildcard certificates (`*.example.com`) are not accepted for SIP (RFC 5922). If the PBX has
+  a certificate of its own, choose its CA file in the account settings.
+- **Media encryption (SRTP)** encrypts the audio. It needs TLS, because the keys are sent in SIP
+  messages. *Required* refuses calls that can't be encrypted; *Optional* offers encryption and
+  falls back to plain audio. The lock icon shows what the current call really uses.
+- **SIP proxy** is an outbound proxy as `host` or `host:port`; the account keeps its own domain.
+- **STUN server** (`host` or `host:port`) finds the public address for audio. It helps with a PBX
+  on the internet that doesn't work out the address itself; on a local network or over a VPN it
+  isn't needed.
+
+Example for Asterisk (PJSIP):
+
+```ini
+[transport-tls]
+type=transport
+protocol=tls
+bind=0.0.0.0:5061
+cert_file=/etc/asterisk/keys/pbx.crt
+priv_key_file=/etc/asterisk/keys/pbx.key
+method=tlsv1_2
+
+[1001]
+type=endpoint
+; ...the usual endpoint settings...
+media_encryption=sdes
+```
+
 ### Building from source
 
 Requirements: Qt 6.5+ (CI uses 6.10.1), CMake 3.21+, a C++17 compiler (MSVC 2022 on Windows,
-Xcode on macOS); on Windows, Git Bash and Ninja for the PJSIP script.
+Xcode on macOS), Perl; on Windows, Git Bash, Ninja and Strawberry Perl for the PJSIP script
+(NASM is optional and makes the encryption code faster). The script also builds OpenSSL.
 
 ```bash
 tools/build_pjsip.sh "$PWD/pjsip"
@@ -90,7 +127,8 @@ Ninja and MSVC). Without `Pj_DIR` the app builds with the mock SIP backend only.
 |---|---|
 | `--mock-sip` | Simulated PBX instead of PJSIP (sandbox: demo account, nothing saved) |
 | `--minimized` | Start hidden in the tray (used by "start with the system") |
-| `--sip-check` | Start PJSIP, print its version, transports and codecs, exit |
+| `--sip-check` | Start PJSIP, print its version, transports and codecs, check that TLS works, exit |
+| `--sip-probe …` | Register and make one call without the UI; used by `tests/sip_test.py` (CI) |
 | `--smoke-test` | Run the call scenario against the mock backend and exit (CI) |
 | `--screenshots <dir>` | With `--smoke-test`: save screenshots of key UI states |
 
@@ -112,7 +150,8 @@ src/
   ui/            ThemeManager, TrayController
 qml/             Screens and components
 assets/          App icon, macOS Info.plist, Windows resources
-tools/           make_icons.py (icons), build_pjsip.sh (PJSIP build)
+tests/           sip_test.py: the real SIP stack against a small local SIP server
+tools/           make_icons.py (icons), build_pjsip.sh (PJSIP and OpenSSL build)
 docs/            Architecture, roadmap, release notes
 site/            Website (GitHub Pages)
 ```
@@ -144,8 +183,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROAD
 
 ### Можливості
 
-- SIP через UDP і TCP (TLS у планах); кілька акаунтів, один активний, перемикання в шапці або
-  в меню трею
+- SIP через UDP, TCP і TLS; кілька акаунтів, один активний, перемикання в шапці або в меню трею
+- Зашифровані дзвінки: SRTP вимкнено, за можливості або обов'язково для кожного акаунта; значок
+  замка під час розмови, яка справді зашифрована (див.
+  [Шифрування, проксі та STUN](#шифрування-проксі-та-stun))
+- SIP-проксі та STUN-сервер для кожного акаунта: для АТС за проксі або в інтернеті
 - Дзвінки: номеронабирач, hold, mute, DTMF для голосових меню (RFC 2833 з автоматичним переходом
   на SIP INFO; цифри можна вводити з клавіатури під час розмови), тони клавіш; якщо дзвінок не
   пройшов, екран набору пояснює чому (зайнято, номер не знайдено, відхилено, немає спільного кодека…)
@@ -185,10 +227,45 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROAD
   у локальній мережі, macOS також запитає про **локальну мережу**. Settings → Permissions показує
   стан кожного дозволу й відкриває системні налаштування, якщо доступ було відхилено.
 
+### Шифрування, проксі та STUN
+
+Усе це налаштовується для кожного акаунта окремо: **Settings → SIP accounts**.
+
+- **TLS** шифрує сигналізацію. Сертифікат сервера перевіряється завжди: він має бути дійсним,
+  виданим довіреним центром сертифікації (CA) і відповідати імені в полі *Domain / server* (або
+  *SIP proxy*, якщо воно заповнене). Wildcard-сертифікати (`*.example.com`) для SIP не
+  приймаються (RFC 5922). Якщо в АТС власний сертифікат, вкажіть файл його CA в налаштуваннях
+  акаунта.
+- **Media encryption (SRTP)** шифрує звук. Працює лише з TLS, бо ключі передаються в
+  SIP-повідомленнях. *Required* відхиляє дзвінки, які не можна зашифрувати; *Optional* пропонує
+  шифрування, а якщо АТС його не підтримує — звук іде без нього. Значок замка показує, що
+  насправді відбувається в поточному дзвінку.
+- **SIP proxy** — вихідний проксі у вигляді `host` або `host:port`; домен акаунта не змінюється.
+- **STUN server** (`host` або `host:port`) визначає публічну адресу для звуку. Допомагає з АТС в
+  інтернеті, яка сама цю адресу не визначає; у локальній мережі чи через VPN він не потрібен.
+
+Приклад для Asterisk (PJSIP):
+
+```ini
+[transport-tls]
+type=transport
+protocol=tls
+bind=0.0.0.0:5061
+cert_file=/etc/asterisk/keys/pbx.crt
+priv_key_file=/etc/asterisk/keys/pbx.key
+method=tlsv1_2
+
+[1001]
+type=endpoint
+; ...звичайні налаштування endpoint...
+media_encryption=sdes
+```
+
 ### Збірка з вихідного коду
 
 Потрібно: Qt 6.5+ (CI використовує 6.10.1), CMake 3.21+, компілятор C++17 (MSVC 2022 на Windows,
-Xcode на macOS); на Windows — Git Bash і Ninja для скрипта PJSIP.
+Xcode на macOS), Perl; на Windows — Git Bash, Ninja і Strawberry Perl для скрипта PJSIP (NASM
+необов'язковий, він пришвидшує шифрування). Скрипт збирає також OpenSSL.
 
 ```bash
 tools/build_pjsip.sh "$PWD/pjsip"
@@ -203,7 +280,8 @@ Ninja і MSVC). Без `Pj_DIR` застосунок збирається лиш
 |---|---|
 | `--mock-sip` | Симуляція АТС замість PJSIP (пісочниця: демо-акаунт, нічого не зберігається) |
 | `--minimized` | Запуск одразу в трей (так стартує автозапуск) |
-| `--sip-check` | Запустити PJSIP, вивести версію, транспорти й кодеки, вийти |
+| `--sip-check` | Запустити PJSIP, вивести версію, транспорти й кодеки, перевірити TLS, вийти |
+| `--sip-probe …` | Зареєструватися й зробити один дзвінок без UI; для `tests/sip_test.py` (CI) |
 | `--smoke-test` | Прогнати сценарій дзвінків на mock-бекенді й вийти (CI) |
 | `--screenshots <dir>` | Разом із `--smoke-test`: зберегти скріншоти ключових станів UI |
 
@@ -225,7 +303,8 @@ src/
   ui/            ThemeManager, TrayController
 qml/             Екрани та компоненти
 assets/          Іконка, Info.plist для macOS, ресурси Windows
-tools/           make_icons.py (іконки), build_pjsip.sh (збірка PJSIP)
+tests/           sip_test.py: справжній SIP-стек проти невеликого локального SIP-сервера
+tools/           make_icons.py (іконки), build_pjsip.sh (збірка PJSIP і OpenSSL)
 docs/            Архітектура, план розвитку, описи релізів
 site/            Вебсайт (GitHub Pages)
 ```

@@ -7,7 +7,9 @@
 #include "app/Diagnostics.h"
 #include "controllers/PhoneController.h"
 #include "core/CallSession.h"
+#include "core/SipAddress.h"
 #include "models/CallHistoryModel.h"
+#include "settings/AccountManager.h"
 #include "ui/ThemeManager.h"
 #include "ui/TrayController.h"
 
@@ -18,7 +20,9 @@
 #include <QImage>
 #include <QPainter>
 #include <QQmlApplicationEngine>
+#include <QQuickItem>
 #include <QQuickWindow>
+#include <QSettings>
 #include <QTemporaryDir>
 
 #include <cstdio>
@@ -70,6 +74,82 @@ bool historyStorageWorks()
         && historyValue(&history, 1, CallHistoryModel::StatusTextRole).isEmpty();
 }
 
+// The same for accounts: one saved before encryption, STUN and proxy existed still loads,
+// and the new settings survive a restart. Runs on a settings file of its own.
+bool accountStorageWorks()
+{
+    const QTemporaryDir directory;
+    const QSettings::Format format = QSettings::defaultFormat();
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, directory.path());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    {
+        QSettings settings;
+        settings.beginWriteArray("accounts", 1);
+        settings.setArrayIndex(0);
+        settings.setValue("username", "1001");
+        settings.setValue("domain", "pbx.example.com");
+        settings.setValue("transport", int(SipAccount::Transport::Tcp));
+        settings.endArray();
+    }
+
+    bool ok = false;
+    {
+        AccountManager accounts(AccountManager::Storage::Persistent);
+        const SipAccount old = accounts.current();
+        ok = old.uri() == QLatin1String("sip:1001@pbx.example.com") && old.transport == SipAccount::Transport::Tcp
+          && old.mediaEncryption == SipAccount::MediaEncryption::Off && old.caFile.isEmpty()
+          && old.proxy.isEmpty() && old.stunServer.isEmpty();
+        accounts.update(0, {
+            { QStringLiteral("transport"), int(SipAccount::Transport::Tls) },
+            { QStringLiteral("mediaEncryption"), int(SipAccount::MediaEncryption::Required) },
+            { QStringLiteral("caFile"), QStringLiteral("ca.pem") },
+            { QStringLiteral("proxy"), QStringLiteral("sip:proxy.example.com:5061;lr") },
+            { QStringLiteral("stunServer"), QStringLiteral(" stun.example.com ") },
+        });
+    }
+    {
+        AccountManager accounts(AccountManager::Storage::Persistent);
+        const SipAccount saved = accounts.current();
+        ok = ok && saved.uri() == QLatin1String("sip:1001@pbx.example.com")
+          && saved.transport == SipAccount::Transport::Tls
+          && saved.mediaEncryption == SipAccount::MediaEncryption::Required
+          && saved.caFile == QLatin1String("ca.pem")
+          && saved.proxy == QLatin1String("proxy.example.com:5061")
+          && saved.stunServer == QLatin1String("stun.example.com");
+        // SRTP keys must not go out in plain SIP, so leaving TLS turns the encryption off.
+        accounts.update(0, { { QStringLiteral("transport"), int(SipAccount::Transport::Udp) } });
+        ok = ok && accounts.current().mediaEncryption == SipAccount::MediaEncryption::Off;
+    }
+    QSettings::setDefaultFormat(format);
+    return ok;
+}
+
+bool addressRulesWork()
+{
+    const auto address = [](const char *text) { return normalizedServerAddress(QString::fromLatin1(text)); };
+    for (const char *valid : { "pbx", "pbx.example.com", "192.168.1.10:5060", "[2001:db8::1]:5061", "a-b.example:1" }) {
+        if (address(valid) != QLatin1String(valid))
+            return false;
+    }
+    for (const char *invalid : { "", "a b", "host:", "host:0", "host:70000", "host:port", "http://host", "a..b",
+                                 "user@host", "host;transport=tcp", "host/path" }) {
+        if (!address(invalid).isEmpty())
+            return false;
+    }
+    const auto uri = [](const char *text, SipAccount::Transport transport) {
+        return withTransport(QString::fromLatin1(text), transport);
+    };
+    using Transport = SipAccount::Transport;
+    return address(" sip:proxy.example.com:5080;lr ") == QLatin1String("proxy.example.com:5080")
+        && serverHost(QStringLiteral("pbx.example.com:5061")) == QLatin1String("pbx.example.com")
+        && serverHost(QStringLiteral("[2001:db8::1]:5061")) == QLatin1String("2001:db8::1")
+        && uri("sip:1002@pbx", Transport::Udp) == QLatin1String("sip:1002@pbx")
+        && uri("sip:1002@pbx", Transport::Tcp) == QLatin1String("sip:1002@pbx;transport=tcp")
+        && uri("sip:1002@pbx:5061?Subject=x", Transport::Tls) == QLatin1String("sip:1002@pbx:5061;transport=tls?Subject=x")
+        && uri("sip:1002@pbx;transport=udp", Transport::Tls) == QLatin1String("sip:1002@pbx;transport=udp")
+        && uri("sips:1002@pbx", Transport::Tls) == QLatin1String("sips:1002@pbx");
+}
+
 } // namespace
 
 SmokeTest::SmokeTest(Application &application, QQmlApplicationEngine &engine, const QString &screenshotDir)
@@ -99,6 +179,8 @@ void SmokeTest::start()
     saveTrayIcons();
 
     waitFor(QStringLiteral("history storage"), [] { return historyStorageWorks(); }, {});
+    waitFor(QStringLiteral("account storage"), [] { return accountStorageWorks(); }, {});
+    waitFor(QStringLiteral("server addresses"), [] { return addressRulesWork(); }, {});
 
     // Outgoing call: connect, DTMF, mute, hold, hang up.
     // A call that cannot start, or that the other side rejects, must explain why on the
@@ -125,6 +207,9 @@ void SmokeTest::start()
         phone->dial(QStringLiteral("1002"));
     });
     waitFor(QStringLiteral("outgoing call connected"), [this] { return callIn(CallSession::Active); }, {});
+    waitFor(QStringLiteral("no lock on a call without encryption"), [this, phone] {
+        return phone->currentCall() && !phone->currentCall()->codec().isEmpty() && !itemVisible("encryptedIcon");
+    }, {});
     after(kSettleMs, QStringLiteral("call screenshot"), [this, phone] {
         screenshot(QStringLiteral("1-call-light"));
         phone->sendDtmf(QStringLiteral("5"));
@@ -167,16 +252,30 @@ void SmokeTest::start()
         screenshot(QStringLiteral("3-settings-light"));
         theme->setMode(ThemeManager::Dark);
     });
-    after(kSettleMs, QStringLiteral("settings dark"), [this, phone] {
+    after(kSettleMs, QStringLiteral("settings dark"), [this] {
         screenshot(QStringLiteral("3-settings-dark"));
         setComboPopupOpen("transportBox", false);
+        setObjectProperty("transportBox", "currentIndex", 2);
+        setObjectProperty("encryptionBox", "currentIndex", 2);
+        setObjectProperty("settingsPage", "advancedOpen", true);
+        setObjectProperty("stunField", "text", QStringLiteral("not a server"));
+    });
+    after(kSettleMs, QStringLiteral("settings with TLS and advanced fields"), [this] {
+        screenshot(QStringLiteral("3-settings-tls-dark"));
         setRootProperty("currentTab", 0);
         setRootProperty("height", 640); // the window's minimum height
-        phone->dial(QStringLiteral("700"));
+        m_application.accounts()->update(0, {
+            { QStringLiteral("transport"), int(SipAccount::Transport::Tls) },
+            { QStringLiteral("mediaEncryption"), int(SipAccount::MediaEncryption::Required) },
+        });
     });
+    waitFor(QStringLiteral("registered with encryption"), [phone] {
+        return phone->registrationStatus() == QLatin1String("registered");
+    }, [phone] { phone->dial(QStringLiteral("700")); });
 
     // Call layout at the minimum window height, then the wide layout.
     waitFor(QStringLiteral("second call connected"), [this] { return callIn(CallSession::Active); }, {});
+    waitFor(QStringLiteral("lock on an encrypted call"), [this] { return itemVisible("encryptedIcon"); }, {});
     after(kSettleMs, QStringLiteral("call at minimum height"), [this] {
         screenshot(QStringLiteral("4-call-dark-min-height"));
         setRootProperty("width", 900);
@@ -310,6 +409,19 @@ void SmokeTest::setComboPopupOpen(const char *objectName, bool open) const
     QObject *popup = combo ? combo->property("popup").value<QObject *>() : nullptr;
     if (popup)
         QMetaObject::invokeMethod(popup, open ? "open" : "close");
+}
+
+void SmokeTest::setObjectProperty(const char *objectName, const char *name, const QVariant &value) const
+{
+    QObject *object = root() ? root()->findChild<QObject *>(QLatin1String(objectName)) : nullptr;
+    if (!object || !object->setProperty(name, value))
+        std::fprintf(stderr, "smoke test: %s.%s could not be set\n", objectName, name);
+}
+
+bool SmokeTest::itemVisible(const char *objectName) const
+{
+    const auto *item = root() ? root()->findChild<QQuickItem *>(QLatin1String(objectName)) : nullptr;
+    return item && item->isVisible();
 }
 
 void SmokeTest::setRootProperty(const char *name, const QVariant &value) const

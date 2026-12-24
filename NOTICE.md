@@ -42,6 +42,7 @@ under its own license.
 |---|---|---|
 | [PJSIP](https://www.pjsip.org) 2.17 (pjproject) | SIP/RTP stack, statically linked | GPL-2.0-or-later |
 | [Qt](https://www.qt.io) 6 | UI framework, dynamically linked | LGPL-3.0-only |
+| [OpenSSL](https://www.openssl.org) 3.5 | TLS and SRTP encryption, statically linked | Apache-2.0, The OpenSSL Project Authors |
 | libsrtp 2.5 (bundled with PJSIP) | Secure RTP | BSD-3-Clause, Cisco Systems |
 | Speex (bundled with PJSIP) | Codec, echo canceller, resampler | BSD-3-Clause, Xiph.Org Foundation and others |
 | GSM 06.10 1.0.12 (bundled with PJSIP) | GSM codec | Permissive license, Jutta Degener and Carsten Bormann, TU Berlin |

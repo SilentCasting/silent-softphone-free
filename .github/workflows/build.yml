@@ -81,6 +81,11 @@ jobs:
         shell: bash
         run: '"${{ matrix.binary }}" --sip-check'
 
+      # Registration, calls, TLS, SRTP, proxy and STUN against a small server on localhost.
+      - name: SIP tests
+        shell: bash
+        run: python3 tests/sip_test.py "${{ matrix.binary }}"
+
       - name: Smoke test
         shell: bash
         env:

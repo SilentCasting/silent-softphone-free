@@ -6,6 +6,7 @@
 #include "core/ISipService.h"
 
 #include <memory>
+#include <string>
 
 // ISipService on top of PJSIP's pjsua2 API.
 //
@@ -21,8 +22,13 @@ public:
     ~PjsipService() override;
 
     bool isReady() const;
-    // One-line summary of the PJSIP version and transports, for diagnostics.
+    // One-line summary of the PJSIP version, transports and SRTP key exchange methods.
     QString diagnostics() const;
+    // Opens the TLS transport the way an account without its own CA file does. False if TLS,
+    // SRTP or the system's CA certificates are missing (--sip-check).
+    bool checkEncryption();
+    // Replaces the sound card with a silent device, for tests on machines without one.
+    void useNullAudioDevice();
 
     RegistrationState registrationState() const override { return m_registrationState; }
     void registerAccount(const SipAccount &account) override;
@@ -43,11 +49,17 @@ public:
     void setCodecPriority(const QString &codecId, int priority) override;
 
 private:
+    class PjEndpoint;
     class PjAccount;
     class PjCall;
     struct Private;
 
     void setRegistrationState(RegistrationState state, const QString &reason = {});
+    void onRegistered();
+    void onRegistrationFailed(int statusCode, const QString &reason);
+    void onCertificateRejected(unsigned verifyStatus);
+    void onStunServerChecked(const QString &server, const QString &error);
+    int tlsTransport(const std::string &certificates);
     void postCallState(int callId, CallSession::State state);
     void postCallRejected(int callId, int statusCode, const QString &reason);
     void handleIncomingCall(PjAccount &account, int callId);

@@ -40,9 +40,10 @@ flowchart TB
 | `ISipService` | Abstract SIP stack boundary: registration, calls, hold, mute, DTMF, media info, codecs |
 | `PjsipService` | Implementation on PJSIP pjsua2 |
 | `MockSipService` | In-process PBX simulation for development and tests |
-| `CallSession` | One call: direction, state, duration, mute, live audio levels, codec |
+| `CallSession` | One call: direction, state, duration, mute, live audio levels, codec, encryption |
 | `PhoneController` | Call workflows for the UI, current call, history records |
 | `AccountManager` | SIP accounts, the active account, persistence; QML list model |
+| `FilePicker` | The system's file dialog, for the CA certificate |
 | `CallSettings` | DTMF method, key tones |
 | `CodecModel` | Stack codecs: enable/disable, order → priorities, persistence |
 | `ContactModel` / `ContactFilterModel` | Contacts and search |
@@ -53,6 +54,7 @@ flowchart TB
 | `AutoStart` | Start with the system: `Run` registry key on Windows, LaunchAgent on macOS |
 | `Diagnostics` | Log file location, "Open log folder", call simulation in mock mode |
 | `SmokeTest` | CI scenario: state-driven steps with timeouts, screenshots |
+| `runSipProbe()` | `--sip-probe`: `PjsipService` without the UI, driven by `tests/sip_test.py` |
 
 ### QML API (`import SilentSoftphone.Core`)
 
@@ -61,6 +63,7 @@ flowchart TB
 | `Theme` | `ThemeManager` |
 | `Phone` | `PhoneController` |
 | `Accounts` | `AccountManager` |
+| `FilePicker` | `FilePicker` |
 | `CallSettings` | `CallSettings` |
 | `Codecs` | `CodecModel` |
 | `Contacts` | `ContactFilterModel` |
@@ -73,8 +76,8 @@ flowchart TB
 ### PJSIP integration
 
 - **Build.** `tools/build_pjsip.sh` builds PJSIP 2.17 with its CMake build (static, audio only);
-  the app links `Pj::pjsua2`. TLS is off for now: the PJSIP 2.17 CMake build does not support the
-  Schannel/Apple backends yet, so TLS will come through OpenSSL.
+  the app links `Pj::pjsua2`. The CMake build does not support the Schannel/Apple backends, so the
+  script also builds a static OpenSSL (pinned version and checksum) into `<prefix>/openssl`.
 - **Threads.** PJSIP runs without worker threads (`threadCnt = 0`). A `QTimer` calls
   `libHandleEvents` every 10 ms, so all pjsua2 callbacks and signals arrive on the GUI thread.
   Audio runs on the sound device's own threads.
@@ -86,6 +89,19 @@ flowchart TB
   (no `telephone-event` in the remote SDP).
 - **Key tones** use a `pj::ToneGenerator` connected to the speaker only while playing, so the
   sound device can close when idle.
+- **Transports.** One UDP and one TCP transport live as long as the app. The TLS transport is
+  created for the first TLS account and replaced when an account trusts another CA file, because
+  PJSIP keeps the trusted CAs in the transport. OpenSSL can't read the Windows and macOS
+  certificate stores, so the CAs come from `QSslConfiguration::systemCaCertificates()`.
+- **Call URIs** get `;transport=tcp|tls` to match the account: PJSIP starts an encrypted call only
+  if the URI says that signaling uses TLS. With a proxy the account's `Route` header
+  (`<sip:proxy;transport=…;lr>`) does this instead.
+- **SRTP** is allowed only with TLS, because SDES keys are readable in SIP messages. The app offers
+  SDES and also answers DTLS-SRTP offers. The lock icon follows the state of the audio stream, not
+  the account setting. Keys are masked before PJSIP's messages reach the log.
+- **STUN** is used for audio only; the public address for signaling comes from the PBX's replies
+  (`received`/`rport`). The server is checked in the background after the account is created and
+  switched on when it answers, so a dead server can't block the GUI thread during a call.
 - **Audio levels** come from `AudioMedia::getRxLevel/getTxLevel` of the call port, polled
   10 times a second. In pjsua2 "Rx" is bridge → call port, i.e. what we send.
 
@@ -108,9 +124,10 @@ flowchart TB
 | `ISipService` | Абстрактна межа SIP-стека: реєстрація, дзвінки, hold, mute, DTMF, медіа, кодеки |
 | `PjsipService` | Реалізація на PJSIP pjsua2 |
 | `MockSipService` | Симуляція АТС у процесі для розробки й тестів |
-| `CallSession` | Один дзвінок: напрям, стан, тривалість, mute, рівні звуку, кодек |
+| `CallSession` | Один дзвінок: напрям, стан, тривалість, mute, рівні звуку, кодек, шифрування |
 | `PhoneController` | Сценарії дзвінків для UI, поточний дзвінок, записи в історію |
 | `AccountManager` | SIP-акаунти, активний акаунт, збереження; модель списку для QML |
+| `FilePicker` | Системне вікно вибору файлу для сертифіката CA |
 | `CallSettings` | Метод DTMF, тони клавіш |
 | `CodecModel` | Кодеки стека: увімкнення/вимкнення, порядок → пріоритети, збереження |
 | `ContactModel` / `ContactFilterModel` | Контакти та пошук |
@@ -121,6 +138,7 @@ flowchart TB
 | `AutoStart` | Автозапуск: ключ реєстру `Run` на Windows, LaunchAgent на macOS |
 | `Diagnostics` | Розташування журналу, «Open log folder», симуляція дзвінка в mock-режимі |
 | `SmokeTest` | Сценарій для CI: кроки, що чекають стану з тайм-аутом, скріншоти |
+| `runSipProbe()` | `--sip-probe`: `PjsipService` без UI, яким керує `tests/sip_test.py` |
 
 ### QML API (`import SilentSoftphone.Core`)
 
@@ -129,8 +147,8 @@ Singleton-и ті самі, що в англійському розділі ви
 ### Інтеграція PJSIP
 
 - **Збірка.** `tools/build_pjsip.sh` збирає PJSIP 2.17 через його CMake (статично, лише аудіо);
-  застосунок підключає `Pj::pjsua2`. TLS поки вимкнено: CMake-збірка PJSIP 2.17 ще не підтримує
-  Schannel/Apple, тому TLS з'явиться через OpenSSL.
+  застосунок підключає `Pj::pjsua2`. CMake-збірка не підтримує Schannel/Apple, тому скрипт також
+  збирає статичний OpenSSL (зафіксовані версія й контрольна сума) у `<prefix>/openssl`.
 - **Потоки.** PJSIP працює без робочих потоків (`threadCnt = 0`). `QTimer` кожні 10 мс викликає
   `libHandleEvents`, тож усі колбеки pjsua2 і сигнали надходять у GUI-потоці. Аудіо обробляють
   власні потоки звукового пристрою.
@@ -142,5 +160,18 @@ Singleton-и ті самі, що в англійському розділі ви
   (немає `telephone-event` у SDP співрозмовника) — SIP INFO.
 - **Тони клавіш** — `pj::ToneGenerator`, підключений до динаміка лише під час відтворення,
   щоб звуковий пристрій міг закриватися в простої.
+- **Транспорти.** По одному транспорту UDP і TCP на весь час роботи. Транспорт TLS створюється
+  для першого TLS-акаунта й замінюється, коли акаунт довіряє іншому файлу CA, бо PJSIP зберігає
+  довірені CA в транспорті. OpenSSL не читає сховища сертифікатів Windows і macOS, тож CA надає
+  `QSslConfiguration::systemCaCertificates()`.
+- **URI дзвінка** отримує `;transport=tcp|tls` відповідно до акаунта: PJSIP починає зашифрований
+  дзвінок, лише якщо в URI вказано, що сигналізація йде через TLS. З проксі це робить заголовок
+  `Route` акаунта (`<sip:proxy;transport=…;lr>`).
+- **SRTP** дозволено лише з TLS, бо ключі SDES відкрито записані в SIP-повідомленнях. Застосунок
+  пропонує SDES і приймає також DTLS-SRTP. Значок замка показує стан аудіопотоку, а не
+  налаштування акаунта. Ключі маскуються до запису повідомлень PJSIP у журнал.
+- **STUN** використовується лише для звуку; публічну адресу для сигналізації дають відповіді АТС
+  (`received`/`rport`). Сервер перевіряється у фоні після створення акаунта й вмикається, коли
+  відповів, тож недоступний сервер не блокує GUI-потік під час дзвінка.
 - **Рівні звуку** — `AudioMedia::getRxLevel/getTxLevel` порту дзвінка, 10 разів на секунду.
   У pjsua2 «Rx» — це напрям міст → порт дзвінка, тобто те, що ми відправляємо.

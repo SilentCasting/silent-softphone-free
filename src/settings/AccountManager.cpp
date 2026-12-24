@@ -3,6 +3,8 @@
 
 #include "settings/AccountManager.h"
 
+#include "core/SipAddress.h"
+
 #include <QSettings>
 
 namespace {
@@ -19,6 +21,15 @@ SipAccount::Transport toTransport(int value)
     }
 }
 
+SipAccount::MediaEncryption toMediaEncryption(int value)
+{
+    switch (value) {
+    case int(SipAccount::MediaEncryption::Optional): return SipAccount::MediaEncryption::Optional;
+    case int(SipAccount::MediaEncryption::Required): return SipAccount::MediaEncryption::Required;
+    default:                                         return SipAccount::MediaEncryption::Off;
+    }
+}
+
 SipAccount readAccount(const QSettings &settings)
 {
     SipAccount account;
@@ -27,6 +38,10 @@ SipAccount readAccount(const QSettings &settings)
     account.domain = settings.value("domain").toString();
     account.password = settings.value("password").toString();
     account.transport = toTransport(settings.value("transport", 0).toInt());
+    account.mediaEncryption = toMediaEncryption(settings.value("mediaEncryption", 0).toInt());
+    account.caFile = settings.value("caFile").toString();
+    account.proxy = settings.value("proxy").toString();
+    account.stunServer = settings.value("stunServer").toString();
     return account;
 }
 
@@ -39,8 +54,11 @@ AccountManager::AccountManager(Storage storage, QObject *parent)
     if (m_persistent) {
         load();
     } else {
-        m_accounts = { { QStringLiteral("Demo User"), QStringLiteral("1001"),
-                         QStringLiteral("pbx.example.com"), QString(), SipAccount::Transport::Udp } };
+        SipAccount demo;
+        demo.displayName = QStringLiteral("Demo User");
+        demo.username = QStringLiteral("1001");
+        demo.domain = QStringLiteral("pbx.example.com");
+        m_accounts = { demo };
         m_current = 0;
     }
 }
@@ -91,6 +109,10 @@ QVariantMap AccountManager::get(int index) const
         { QStringLiteral("domain"), account.domain },
         { QStringLiteral("password"), account.password },
         { QStringLiteral("transport"), int(account.transport) },
+        { QStringLiteral("mediaEncryption"), int(account.mediaEncryption) },
+        { QStringLiteral("caFile"), account.caFile },
+        { QStringLiteral("proxy"), account.proxy },
+        { QStringLiteral("stunServer"), account.stunServer },
     };
 }
 
@@ -98,7 +120,9 @@ int AccountManager::add()
 {
     const int row = count();
     beginInsertRows({}, row, row);
-    m_accounts.append(SipAccount{ tr("New account"), {}, {}, {}, SipAccount::Transport::Udp });
+    SipAccount account;
+    account.displayName = tr("New account");
+    m_accounts.append(account);
     endInsertRows();
     emit countChanged();
     if (m_current < 0) {
@@ -109,18 +133,30 @@ int AccountManager::add()
     return row;
 }
 
-void AccountManager::update(int index, const QString &displayName, const QString &username,
-                            const QString &domain, const QString &password, int transport)
+void AccountManager::update(int index, const QVariantMap &values)
 {
     if (index < 0 || index >= m_accounts.size())
         return;
 
     SipAccount &account = m_accounts[index];
-    account.displayName = displayName.trimmed();
-    account.username = username.trimmed();
-    account.domain = domain.trimmed();
-    account.password = password;
-    account.transport = toTransport(transport);
+    const auto setText = [&values](const QString &key, QString &field, bool trim = true) {
+        if (const auto it = values.constFind(key); it != values.constEnd())
+            field = trim ? it->toString().trimmed() : it->toString();
+    };
+    setText(QStringLiteral("displayName"), account.displayName);
+    setText(QStringLiteral("username"), account.username);
+    setText(QStringLiteral("domain"), account.domain);
+    setText(QStringLiteral("password"), account.password, false);
+    setText(QStringLiteral("caFile"), account.caFile);
+    setText(QStringLiteral("proxy"), account.proxy);
+    setText(QStringLiteral("stunServer"), account.stunServer);
+    account.proxy = normalizedServerAddress(account.proxy);
+    account.stunServer = normalizedServerAddress(account.stunServer);
+    account.transport = toTransport(values.value(QStringLiteral("transport"), int(account.transport)).toInt());
+    account.mediaEncryption = toMediaEncryption(
+        values.value(QStringLiteral("mediaEncryption"), int(account.mediaEncryption)).toInt());
+    if (account.transport != SipAccount::Transport::Tls)
+        account.mediaEncryption = SipAccount::MediaEncryption::Off;
     save();
 
     const QModelIndex changed = this->index(index);
@@ -162,6 +198,11 @@ void AccountManager::activate(int index)
     emit activeAccountChanged();
 }
 
+bool AccountManager::isServerAddress(const QString &text) const
+{
+    return text.trimmed().isEmpty() || !normalizedServerAddress(text).isEmpty();
+}
+
 QString AccountManager::label(const SipAccount &account)
 {
     if (!account.isValid())
@@ -199,6 +240,10 @@ void AccountManager::save() const
         settings.setValue("domain", account.domain);
         settings.setValue("password", account.password);
         settings.setValue("transport", int(account.transport));
+        settings.setValue("mediaEncryption", int(account.mediaEncryption));
+        settings.setValue("caFile", account.caFile);
+        settings.setValue("proxy", account.proxy);
+        settings.setValue("stunServer", account.stunServer);
     }
     settings.endArray();
     settings.setValue(QLatin1String(kCurrentKey), m_current);

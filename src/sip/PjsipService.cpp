@@ -7,12 +7,20 @@
 
 #include "sip/PjsipService.h"
 
+#include "core/SipAddress.h"
+
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QHash>
 #include <QLoggingCategory>
 #include <QRegularExpression>
+#include <QSslCertificate>
+#include <QSslConfiguration>
+#include <QStringList>
 #include <QTimer>
 
+#include <optional>
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcSip, "silentsoftphone.sip")
@@ -25,6 +33,9 @@ constexpr int kKeyToneOffMs = 20;
 constexpr short kKeyToneVolume = 8000; // PJMEDIA default is noticeably loud for UI feedback
 constexpr int kKeyToneIdleCheckMs = 250;
 constexpr short kRingbackVolume = 6000;
+constexpr unsigned kTlsHandshakeTimeoutMs = 10000;
+// Longer than a SIP transaction (32 s), so an old account can finish its un-REGISTER.
+constexpr int kOldTransportLifetimeMs = 40000;
 
 QString fromStd(const std::string &value)
 {
@@ -36,13 +47,22 @@ std::string toStd(const QString &value)
     return value.toStdString();
 }
 
+QString translate(const char *text)
+{
+    return QCoreApplication::translate("PjsipService", text);
+}
+
 // Forwards PJSIP's log to Qt logging (category "silentsoftphone.sip").
 class QtLogWriter final : public pj::LogWriter
 {
 public:
     void write(const pj::LogEntry &entry) override
     {
-        const QString message = fromStd(entry.msg).trimmed();
+        QString message = fromStd(entry.msg).trimmed();
+        // SRTP keys show up in SDP ("a=crypto:1 ... inline:<key>") and in PJSIP's own messages
+        // ("TX: ... key=<key>"). They must not end up in the log file.
+        static const QRegularExpression srtpKey(QStringLiteral(R"re(\b(inline:|key=)[^\s|]+)re"));
+        message.replace(srtpKey, QStringLiteral("\\1***"));
         if (entry.level <= 1)
             qCWarning(lcSip).noquote() << message;
         else
@@ -70,21 +90,117 @@ QString describeCallError(const pj::Error &error)
     const QString reason = fromStd(error.reason);
     if (audioDevice || reason.contains(QLatin1String("sound"), Qt::CaseInsensitive)
         || reason.contains(QLatin1String("audio"), Qt::CaseInsensitive))
-        return QCoreApplication::translate("PjsipService", "The microphone or speaker could not be opened (%1).").arg(reason);
+        return translate("The microphone or speaker could not be opened (%1).").arg(reason);
     return reason;
 }
 
-QString transportParam(SipAccount::Transport transport)
+// PEM bundle for checking server certificates: the system's CAs (OpenSSL doesn't read the
+// Windows and macOS certificate stores itself) plus the account's own CA file, if any.
+// `error` is set if that file can't be used.
+std::string trustedCertificates(const QString &caFile, QString *error)
 {
-    switch (transport) {
-    case SipAccount::Transport::Udp: return {};
-    case SipAccount::Transport::Tcp: return QStringLiteral(";transport=tcp");
-    case SipAccount::Transport::Tls: return QStringLiteral(";transport=tls");
+    QList<QSslCertificate> certificates = QSslConfiguration::systemCaCertificates();
+    if (!caFile.isEmpty()) {
+        QFile file(caFile);
+        if (!file.open(QIODevice::ReadOnly)) {
+            *error = translate("the CA certificate file could not be opened: %1").arg(QDir::toNativeSeparators(caFile));
+            return {};
+        }
+        const QByteArray data = file.readAll();
+        QList<QSslCertificate> own = QSslCertificate::fromData(data, QSsl::Pem);
+        if (own.isEmpty())
+            own = QSslCertificate::fromData(data, QSsl::Der);
+        if (own.isEmpty()) {
+            *error = translate("the CA certificate file contains no certificate: %1").arg(QDir::toNativeSeparators(caFile));
+            return {};
+        }
+        certificates += own;
     }
-    return {};
+
+    std::string bundle;
+    for (const QSslCertificate &certificate : std::as_const(certificates))
+        bundle += certificate.toPem().toStdString();
+    return bundle;
+}
+
+// Why PJSIP refused a server certificate; status is a set of pj_ssl_cert_verify_flag_t.
+QString describeCertificateError(unsigned status, const QString &host)
+{
+    if (status & PJ_SSL_CERT_EREVOKED)
+        return translate("the certificate of %1 was revoked").arg(host);
+    if (status & PJ_SSL_CERT_EVALIDITY_PERIOD)
+        return translate("the certificate of %1 has expired or is not valid yet").arg(host);
+    if (status & (PJ_SSL_CERT_EUNTRUSTED | PJ_SSL_CERT_EISSUER_NOT_FOUND | PJ_SSL_CERT_EISSUER_MISMATCH))
+        return translate("the certificate of %1 is not trusted; if the PBX uses its own certificate, "
+                         "choose its CA file in the account settings").arg(host);
+    if (status & PJ_SSL_CERT_EIDENTITY_NOT_MATCH)
+        return translate("the server's certificate was issued for another name, not for %1").arg(host);
+    return translate("the certificate of %1 was rejected (code %2)").arg(host).arg(status, 0, 16);
+}
+
+pjmedia_srtp_use srtpUse(SipAccount::MediaEncryption encryption)
+{
+    switch (encryption) {
+    case SipAccount::MediaEncryption::Off:      return PJMEDIA_SRTP_DISABLED;
+    case SipAccount::MediaEncryption::Optional: return PJMEDIA_SRTP_OPTIONAL;
+    case SipAccount::MediaEncryption::Required: return PJMEDIA_SRTP_MANDATORY;
+    }
+    return PJMEDIA_SRTP_DISABLED;
+}
+
+// Options for an audio-only offer. By default PJSIP also offers a real-time text stream, which
+// the app doesn't support and which makes the INVITE larger for no reason.
+pj::CallOpParam audioOffer()
+{
+    pj::CallOpParam param(true);
+    param.opt.textCount = 0;
+    return param;
+}
+
+// Compiled-in ways to agree on SRTP keys: SDES, DTLS-SRTP.
+QStringList srtpKeyExchanges()
+{
+    pjmedia_srtp_keying_method methods[PJMEDIA_SRTP_KEYINGS_COUNT];
+    unsigned count = PJMEDIA_SRTP_KEYINGS_COUNT;
+    QStringList names;
+    if (pjmedia_srtp_enum_keying(&count, methods) != PJ_SUCCESS)
+        return names;
+    for (unsigned i = 0; i < count; ++i) {
+        names += methods[i] == PJMEDIA_SRTP_KEYING_SDES ? QStringLiteral("SDES")
+                                                        : QStringLiteral("DTLS-SRTP");
+    }
+    return names;
 }
 
 } // namespace
+
+class PjsipService::PjEndpoint final : public pj::Endpoint
+{
+public:
+    explicit PjEndpoint(PjsipService &service)
+        : m_service(service)
+    {
+    }
+
+    void onTransportState(const pj::OnTransportStateParam &param) override
+    {
+        if (param.state == PJSIP_TP_STATE_DISCONNECTED && param.lastError == PJSIP_TLS_ECERTVERIF)
+            m_service.onCertificateRejected(param.tlsInfo.verifyStatus);
+    }
+
+    void onNatCheckStunServersComplete(const pj::OnNatCheckStunServersCompleteParam &param) override
+    {
+        const QString server = fromStd(param.name);
+        const QString error = param.status == PJ_SUCCESS ? QString() : fromStd(utilStrError(param.status));
+        // Queued: the account must not be changed from inside this callback.
+        QMetaObject::invokeMethod(&m_service, [&service = m_service, server, error] {
+            service.onStunServerChecked(server, error);
+        }, Qt::QueuedConnection);
+    }
+
+private:
+    PjsipService &m_service;
+};
 
 class PjsipService::PjCall final : public pj::Call
 {
@@ -143,7 +259,7 @@ public:
 
     bool hasAudio() const { return m_audioIndex >= 0; }
 
-    CallMediaInfo media() const
+    CallMediaInfo media()
     {
         CallMediaInfo info;
         info.codec = m_codec;
@@ -157,6 +273,7 @@ public:
             info.receiveLevel = audio.getTxLevel() / 100.0;
         } catch (const pj::Error &) {
         }
+        info.encrypted = isEncrypted();
         return info;
     }
 
@@ -178,6 +295,28 @@ public:
     }
 
 private:
+    // The real state of the audio stream, not the account setting: with DTLS-SRTP it turns
+    // true only after the handshake.
+    bool isEncrypted()
+    {
+        pjmedia_transport_info transport;
+        const pjmedia_srtp_info *srtp = nullptr;
+        if (pjsua_call_get_med_transport_info(getId(), unsigned(m_audioIndex), &transport) == PJ_SUCCESS) {
+            srtp = static_cast<const pjmedia_srtp_info *>(
+                pjmedia_transport_info_get_spc_info(&transport, PJMEDIA_TRANSPORT_TYPE_SRTP));
+        }
+        const bool encrypted = srtp && srtp->active;
+        if (m_encrypted != encrypted) {
+            m_encrypted = encrypted;
+            if (encrypted)
+                qCInfo(lcSip).noquote() << "audio is encrypted with SRTP,"
+                                        << QString::fromLatin1(srtp->tx_policy.name.ptr, srtp->tx_policy.name.slen);
+            else
+                qCInfo(lcSip) << "audio is not encrypted";
+        }
+        return encrypted;
+    }
+
     void connectAudio(int index)
     {
         try {
@@ -202,6 +341,7 @@ private:
     bool m_muted = false;
     int m_audioIndex = -1;
     QString m_codec;
+    std::optional<bool> m_encrypted; // last state written to the log
 };
 
 class PjsipService::PjAccount final : public pj::Account
@@ -216,12 +356,11 @@ public:
     {
         const pj::AccountInfo info = getInfo();
         if (info.regIsActive)
-            m_service.setRegistrationState(RegistrationState::Registered);
+            m_service.onRegistered();
         else if (param.code / 100 == 2)
             m_service.setRegistrationState(RegistrationState::Unregistered);
         else
-            m_service.setRegistrationState(RegistrationState::Failed,
-                                           QStringLiteral("%1 %2").arg(int(param.code)).arg(fromStd(param.reason)));
+            m_service.onRegistrationFailed(int(param.code), fromStd(param.reason));
     }
 
     void onIncomingCall(pj::OnIncomingCallParam &param) override
@@ -235,8 +374,15 @@ private:
 
 struct PjsipService::Private
 {
-    pj::Endpoint endpoint;
+    explicit Private(PjsipService &service)
+        : endpoint(service)
+    {
+    }
+
+    PjEndpoint endpoint;
     std::unique_ptr<PjAccount> account;
+    SipAccount settings;             // the user's settings behind `account`...
+    pj::AccountConfig accountConfig; // ...and what they became for PJSIP
     QHash<int, PjCall *> calls;
     // Connected to the speaker only while playing, so the sound device can close when idle.
     std::unique_ptr<pj::ToneGenerator> keyTones;
@@ -250,12 +396,14 @@ struct PjsipService::Private
     bool ready = false;
     int udpTransport = -1;
     int tcpTransport = -1;
-    int tlsTransport = -1;
+    int tlsTransport = -1;       // created for the first TLS account
+    std::string tlsCertificates; // the CAs tlsTransport trusts
+    QString certificateError;    // why the last TLS connection was refused
 };
 
 PjsipService::PjsipService(QObject *parent)
     : ISipService(parent)
-    , d(std::make_unique<Private>())
+    , d(std::make_unique<Private>(*this))
 {
     try {
         d->endpoint.libCreate();
@@ -272,16 +420,11 @@ PjsipService::PjsipService(QObject *parent)
         pj::TransportConfig transport;
         transport.port = 0; // any free port, so we don't clash with other softphones
         d->udpTransport = d->endpoint.transportCreate(PJSIP_TRANSPORT_UDP, transport);
-        const auto optionalTransport = [&](pjsip_transport_type_e type, const char *name) {
-            try {
-                return d->endpoint.transportCreate(type, transport);
-            } catch (const pj::Error &error) {
-                qCWarning(lcSip) << name << "transport unavailable:" << fromStd(error.info());
-                return -1;
-            }
-        };
-        d->tcpTransport = optionalTransport(PJSIP_TRANSPORT_TCP, "TCP");
-        d->tlsTransport = optionalTransport(PJSIP_TRANSPORT_TLS, "TLS");
+        try {
+            d->tcpTransport = d->endpoint.transportCreate(PJSIP_TRANSPORT_TCP, transport);
+        } catch (const pj::Error &error) {
+            qCWarning(lcSip) << "TCP transport unavailable:" << fromStd(error.info());
+        }
 
         d->endpoint.libStart();
         d->ready = true;
@@ -329,9 +472,62 @@ QString PjsipService::diagnostics() const
     if (!d->ready)
         return QStringLiteral("PJSIP not initialised");
     const auto state = [](int id) { return id >= 0 ? QStringLiteral("yes") : QStringLiteral("no"); };
-    return QStringLiteral("PJSIP %1, transports: UDP %2, TCP %3, TLS %4")
+    return QStringLiteral("PJSIP %1, transports: UDP %2, TCP %3, TLS %4; SRTP: %5")
         .arg(fromStd(d->endpoint.libVersion().full), state(d->udpTransport),
-             state(d->tcpTransport), state(d->tlsTransport));
+             state(d->tcpTransport), state(d->tlsTransport), srtpKeyExchanges().join(QStringLiteral(", ")));
+}
+
+bool PjsipService::checkEncryption()
+{
+    if (!d->ready || srtpKeyExchanges().isEmpty())
+        return false;
+    QString error;
+    const std::string certificates = trustedCertificates({}, &error);
+    return !certificates.empty() && tlsTransport(certificates) >= 0;
+}
+
+void PjsipService::useNullAudioDevice()
+{
+    try {
+        d->endpoint.audDevManager().setNullDev();
+    } catch (const pj::Error &error) {
+        qCWarning(lcSip) << "null audio device failed:" << fromStd(error.info());
+    }
+}
+
+// The trusted CAs belong to the transport, so an account with a different CA file needs a new
+// one. Returns -1 if TLS is not available.
+int PjsipService::tlsTransport(const std::string &certificates)
+{
+    if (d->tlsTransport >= 0 && d->tlsCertificates == certificates)
+        return d->tlsTransport;
+
+    pj::TransportConfig config;
+    config.port = 0;
+    config.tlsConfig.CaBuf = certificates;
+    config.tlsConfig.verifyServer = true; // off by default
+    config.tlsConfig.proto = PJ_SSL_SOCK_PROTO_TLS1_2 | PJ_SSL_SOCK_PROTO_TLS1_3;
+    config.tlsConfig.msecTimeout = kTlsHandshakeTimeoutMs;
+    int transport = -1;
+    try {
+        transport = d->endpoint.transportCreate(PJSIP_TRANSPORT_TLS, config);
+    } catch (const pj::Error &error) {
+        qCWarning(lcSip) << "TLS transport unavailable:" << fromStd(error.info());
+        return -1;
+    }
+
+    const int previous = std::exchange(d->tlsTransport, transport);
+    d->tlsCertificates = certificates;
+    if (previous >= 0) {
+        QTimer::singleShot(kOldTransportLifetimeMs, this, [this, previous] {
+            try {
+                d->endpoint.transportClose(previous);
+            } catch (const pj::Error &error) {
+                qCWarning(lcSip) << "closing the old TLS transport failed:" << fromStd(error.info());
+            }
+        });
+    }
+    return transport;
 }
 
 void PjsipService::registerAccount(const SipAccount &account)
@@ -341,32 +537,72 @@ void PjsipService::registerAccount(const SipAccount &account)
         return;
     }
 
-    const int transportId = account.transport == SipAccount::Transport::Tls ? d->tlsTransport
-                          : account.transport == SipAccount::Transport::Tcp ? d->tcpTransport
-                          : d->udpTransport;
+    d->account.reset(); // drops the previous registration
+    d->settings = account;
+    d->certificateError.clear();
+    setRegistrationState(RegistrationState::Registering);
+
+    int transportId = account.transport == SipAccount::Transport::Tcp ? d->tcpTransport : d->udpTransport;
+    if (account.transport == SipAccount::Transport::Tls) {
+        QString error;
+        const std::string certificates = trustedCertificates(account.caFile, &error);
+        if (!error.isEmpty()) {
+            setRegistrationState(RegistrationState::Failed, error);
+            return;
+        }
+        transportId = tlsTransport(certificates);
+    } else if (account.mediaEncryption == SipAccount::MediaEncryption::Required) {
+        setRegistrationState(RegistrationState::Failed, tr("media encryption needs the TLS transport"));
+        return;
+    }
     if (transportId < 0) {
         setRegistrationState(RegistrationState::Failed, tr("transport is not available"));
         return;
     }
 
-    d->account.reset(); // drops the previous registration
-    setRegistrationState(RegistrationState::Registering);
-
     pj::AccountConfig config;
     const QString aor = account.uri();
     const QString displayName = QString(account.displayName).replace(u'"', QStringLiteral("\\\""));
     config.idUri = toStd(displayName.isEmpty() ? aor : QStringLiteral("\"%1\" <%2>").arg(displayName, aor));
-    config.regConfig.registrarUri = toStd(QStringLiteral("sip:%1%2").arg(account.domain, transportParam(account.transport)));
+    const QString transport = transportParameter(account.transport);
+    if (account.proxy.isEmpty()) {
+        config.regConfig.registrarUri = toStd(QStringLiteral("sip:%1%2").arg(account.domain, transport));
+    } else {
+        // The transport is for the way to the proxy; how the proxy reaches the PBX is its business.
+        config.regConfig.registrarUri = toStd(QStringLiteral("sip:%1").arg(account.domain));
+        config.sipConfig.proxies.push_back(toStd(QStringLiteral("<sip:%1%2;lr>").arg(account.proxy, transport)));
+        // A proxy may add a Path header, which a PBX accepts only from a client that supports it
+        // (RFC 3327). PJSIP says so itself over TCP and TLS, but not over UDP.
+        if (account.transport == SipAccount::Transport::Udp) {
+            pj::SipHeader supported;
+            supported.hName = "Supported";
+            supported.hValue = "path";
+            config.regConfig.headers.push_back(supported);
+        }
+    }
     config.sipConfig.authCreds.push_back(
         pj::AuthCredInfo("digest", "*", toStd(account.username), 0, toStd(account.password)));
     config.sipConfig.transportId = transportId;
+    // SDES keys are readable in the SIP messages, so without TLS there is no encryption.
+    if (account.transport == SipAccount::Transport::Tls)
+        config.mediaConfig.srtpUse = srtpUse(account.mediaEncryption);
+    // PJSIP keeps one STUN server for all accounts, so each account must say if it uses it.
+    // STUN is for audio only: the public address for signaling comes from the PBX's replies.
+    config.natConfig.sipStunUse = PJSUA_STUN_USE_DISABLED;
+    config.natConfig.mediaStunUse = PJSUA_STUN_USE_DISABLED; // until onStunServerChecked()
 
     try {
         auto pjAccount = std::make_unique<PjAccount>(*this);
         pjAccount->create(config);
         d->account = std::move(pjAccount);
+        d->accountConfig = config;
+        if (!account.stunServer.isEmpty())
+            d->endpoint.natUpdateStunServers({ toStd(account.stunServer) }, false);
     } catch (const pj::Error &error) {
-        setRegistrationState(RegistrationState::Failed, fromStd(error.reason));
+        if (d->account)
+            qCWarning(lcSip) << "STUN server" << account.stunServer << "can't be used:" << fromStd(error.info());
+        else
+            setRegistrationState(RegistrationState::Failed, fromStd(error.reason));
     }
 }
 
@@ -387,8 +623,10 @@ int PjsipService::makeCall(const QString &uri)
 
     auto call = std::make_unique<PjCall>(*this, *d->account);
     try {
-        pj::CallOpParam param(true);
-        call->makeCall(toStd(uri), param);
+        pj::CallOpParam param = audioOffer();
+        // With a proxy, the account's route already names the transport.
+        const QString destination = d->settings.proxy.isEmpty() ? withTransport(uri, d->settings.transport) : uri;
+        call->makeCall(toStd(destination), param);
     } catch (const pj::Error &error) {
         qCWarning(lcSip) << "call to" << uri << "failed:" << fromStd(error.info());
         emit callFailed(describeCallError(error));
@@ -435,7 +673,7 @@ void PjsipService::setHold(int callId, bool hold)
     if (!call)
         return;
     try {
-        pj::CallOpParam param(true);
+        pj::CallOpParam param = audioOffer();
         if (hold) {
             call->setHold(param);
         } else {
@@ -491,7 +729,7 @@ void PjsipService::sendDtmf(int callId, const QString &digits, DtmfMethod method
 
 CallMediaInfo PjsipService::callMedia(int callId) const
 {
-    const PjCall *call = findCall(callId);
+    PjCall *call = findCall(callId);
     return call ? call->media() : CallMediaInfo{};
 }
 
@@ -663,6 +901,55 @@ void PjsipService::setRegistrationState(RegistrationState state, const QString &
         return;
     m_registrationState = state;
     emit registrationStateChanged(state, reason);
+}
+
+void PjsipService::onRegistered()
+{
+    d->certificateError.clear();
+    setRegistrationState(RegistrationState::Registered);
+}
+
+void PjsipService::onRegistrationFailed(int statusCode, const QString &reason)
+{
+    QString text = QStringLiteral("%1 %2").arg(QString::number(statusCode), reason);
+    // PJSIP reports its own network errors as 408, 502 or 503.
+    const bool unreachable = statusCode == 408 || statusCode == 502 || statusCode == 503;
+    if (!d->certificateError.isEmpty())
+        text = std::exchange(d->certificateError, {});
+    else if (unreachable && !d->settings.proxy.isEmpty())
+        text = tr("no connection to the SIP proxy %1 (%2)").arg(d->settings.proxy, text);
+    setRegistrationState(RegistrationState::Failed, text);
+}
+
+// Arrives just before the failure of the request that opened the connection.
+void PjsipService::onCertificateRejected(unsigned verifyStatus)
+{
+    const SipAccount &account = d->settings;
+    d->certificateError = describeCertificateError(
+        verifyStatus, serverHost(account.proxy.isEmpty() ? account.domain : account.proxy));
+    qCWarning(lcSip).noquote() << "TLS connection refused:" << d->certificateError;
+}
+
+// STUN is switched on only now, when the server has answered. Otherwise a wrong or silent
+// server would hold up every call: PJSIP waits for it, and that would be on the GUI thread.
+void PjsipService::onStunServerChecked(const QString &server, const QString &error)
+{
+    if (!d->account || d->settings.stunServer.isEmpty())
+        return;
+    if (!error.isEmpty()) {
+        qCWarning(lcSip).noquote() << "STUN server" << d->settings.stunServer
+                                   << "doesn't work, calls go on without it:" << error;
+        return;
+    }
+    if (server != d->settings.stunServer)
+        return; // the answer is for the previous account
+    d->accountConfig.natConfig.mediaStunUse = PJSUA_STUN_USE_DEFAULT;
+    try {
+        d->account->modify(d->accountConfig);
+        qCInfo(lcSip).noquote() << "STUN server" << server << "is used for audio";
+    } catch (const pj::Error &pjError) {
+        qCWarning(lcSip) << "enabling STUN failed:" << fromStd(pjError.info());
+    }
 }
 
 void PjsipService::postCallState(int callId, CallSession::State state)

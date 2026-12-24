@@ -43,14 +43,17 @@ public:
     QString uri() const { return current().uri(); }
     bool isValid() const { return current().isValid(); }
 
-    // { displayName, username, domain, password, transport } for the settings form.
+    // The account as a map for the settings form: displayName, username, domain, password,
+    // transport, mediaEncryption, caFile, proxy, stunServer.
     Q_INVOKABLE QVariantMap get(int index) const;
     // Appends an empty account and returns its index.
     Q_INVOKABLE int add();
-    Q_INVOKABLE void update(int index, const QString &displayName, const QString &username,
-                            const QString &domain, const QString &password, int transport);
+    // Takes the same map as get() returns; missing keys keep their value.
+    Q_INVOKABLE void update(int index, const QVariantMap &values);
     Q_INVOKABLE void remove(int index);
     Q_INVOKABLE void activate(int index);
+    // Whether an optional server field is empty, "host" or "host:port".
+    Q_INVOKABLE bool isServerAddress(const QString &text) const;
 
 signals:
     void countChanged();

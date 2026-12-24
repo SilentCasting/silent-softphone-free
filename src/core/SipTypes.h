@@ -30,4 +30,5 @@ struct CallMediaInfo
     double sendLevel = 0;    // 0..1, our audio going to the remote side
     double receiveLevel = 0; // 0..1, audio coming from the remote side
     QString codec;           // e.g. "PCMA 8 kHz"
+    bool encrypted = false;  // the audio really goes over SRTP, whatever the account setting
 };

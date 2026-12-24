@@ -52,7 +52,7 @@ QString describeSipFailure(int statusCode, const QString &reason)
         return translate("The line is busy (%1).").arg(status);
     case 488:
     case 606:
-        return translate("The other side doesn't support any of the enabled audio codecs (%1).").arg(status);
+        return translate("The other side doesn't support the enabled audio codecs or the media encryption setting (%1).").arg(status);
     case 503:
         return translate("The PBX or the network is unavailable (%1).").arg(status);
     case 603:

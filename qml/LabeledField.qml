@@ -11,12 +11,16 @@ ColumnLayout {
     property alias text: field.text
     property alias placeholderText: field.placeholderText
     property alias echoMode: field.echoMode
+    // Shown under the field while not empty.
+    property string errorText
 
     Layout.fillWidth: true
     spacing: 4
 
     Label {
         id: caption
+        Layout.fillWidth: true // a long caption wraps instead of widening the form
+        wrapMode: Text.WordWrap
         color: Theme.textMuted
         font.pixelSize: 12
     }
@@ -24,5 +28,14 @@ ColumnLayout {
     TextField {
         id: field
         Layout.fillWidth: true
+    }
+
+    Label {
+        Layout.fillWidth: true
+        visible: parent.errorText !== ""
+        text: parent.errorText
+        color: Theme.danger
+        font.pixelSize: 12
+        wrapMode: Text.WordWrap
     }
 }

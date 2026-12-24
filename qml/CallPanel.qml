@@ -6,7 +6,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import SilentSoftphone.Core
 
-// Compact card for the current call: who, state/timer, live audio levels, codec.
+// Compact card for the current call: who, state/timer, live audio levels, codec, encryption.
 // Mute / hold / hang-up live in the dialer's bottom row so the keypad keeps its space.
 Rectangle {
     id: root
@@ -92,11 +92,34 @@ Rectangle {
                 active: root.callState === CallSession.Active
             }
 
-            Label {
-                visible: text.length > 0
-                text: (root.call?.codec ?? "") !== "" ? qsTr("Codec: %1").arg(root.call.codec) : ""
-                color: Theme.textMuted
-                font.pixelSize: 11
+            RowLayout {
+                visible: (root.call?.codec ?? "") !== ""
+                Layout.fillWidth: true
+                spacing: 4
+
+                Label {
+                    Layout.fillWidth: true
+                    text: qsTr("Codec: %1").arg(root.call?.codec ?? "")
+                    color: Theme.textMuted
+                    font.pixelSize: 11
+                    elide: Text.ElideRight
+                }
+
+                // Shown only while the audio itself goes over SRTP.
+                Icon {
+                    objectName: "encryptedIcon"
+                    visible: root.call?.encrypted ?? false
+                    name: "lock"
+                    size: 14
+                    color: Theme.success
+                }
+
+                Label {
+                    visible: root.call?.encrypted ?? false
+                    text: qsTr("Encrypted")
+                    color: Theme.success
+                    font.pixelSize: 11
+                }
             }
         }
     }

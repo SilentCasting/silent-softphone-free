@@ -27,6 +27,7 @@ RowLayout {
     Label {
         id: label
         Layout.fillWidth: true
+        textFormat: Text.PlainText // a failure reason comes from the network
         color: Theme.textMuted
         font.pixelSize: 12
         elide: Text.ElideRight

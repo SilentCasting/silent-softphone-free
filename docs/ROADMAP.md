@@ -11,7 +11,8 @@ and a modern look with light and dark themes. Free and open source.
 
 ### Done (v0.1–v0.2)
 
-- SIP registration over UDP and TCP; multiple accounts with one active
+- SIP registration over UDP, TCP and TLS; multiple accounts with one active
+- Encrypted audio (SRTP); SIP proxy and STUN server per account
 - Outgoing and incoming calls, hold, mute, DTMF (RFC 2833 with SIP INFO fallback), key tones
 - Incoming call popup on top of other windows
 - Live audio level meters and the active codec during a call
@@ -27,7 +28,6 @@ and a modern look with light and dark themes. Free and open source.
 
 ### Next
 
-- TLS and SRTP (OpenSSL build of PJSIP)
 - Audio device selection (microphone, speaker, ringer) and custom ringtones
 - Opus codec
 - Passwords in Windows Credential Manager / macOS Keychain
@@ -59,7 +59,8 @@ and a modern look with light and dark themes. Free and open source.
 
 ### Зроблено (v0.1–v0.2)
 
-- Реєстрація SIP через UDP і TCP; кілька акаунтів, один активний
+- Реєстрація SIP через UDP, TCP і TLS; кілька акаунтів, один активний
+- Шифрування звуку (SRTP); SIP-проксі та STUN-сервер для кожного акаунта
 - Вихідні та вхідні дзвінки, hold, mute, DTMF (RFC 2833 з переходом на SIP INFO), тони клавіш
 - Спливаюче вікно вхідного дзвінка поверх інших вікон
 - Шкали рівня звуку й активний кодек під час розмови
@@ -75,7 +76,6 @@ and a modern look with light and dark themes. Free and open source.
 
 ### Далі
 
-- TLS і SRTP (збірка PJSIP з OpenSSL)
 - Вибір аудіопристроїв (мікрофон, динамік, дзвінок) і власні мелодії
 - Кодек Opus
 - Паролі у Windows Credential Manager / macOS Keychain

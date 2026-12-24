@@ -55,6 +55,8 @@ private:
     void saveTrayIcons() const;
     void setComboPopupOpen(const char *objectName, bool open) const;
     void setRootProperty(const char *name, const QVariant &value) const;
+    void setObjectProperty(const char *objectName, const char *name, const QVariant &value) const;
+    bool itemVisible(const char *objectName) const;
 
     Application &m_application;
     QQmlApplicationEngine &m_engine;

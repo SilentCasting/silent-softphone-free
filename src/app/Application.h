@@ -13,6 +13,7 @@ class CodecModel;
 class ContactFilterModel;
 class ContactModel;
 class Diagnostics;
+class FilePicker;
 class ISipService;
 class Permissions;
 class PhoneController;
@@ -42,6 +43,7 @@ public:
     Diagnostics *diagnostics() const { return m_diagnostics; }
     TrayController *tray() const { return m_tray; }
     CallHistoryModel *history() const { return m_history; }
+    AccountManager *accounts() const { return m_accounts; }
 
     // Asks the OS for the permissions calls need (macOS: microphone, notifications).
     void requestPermissions();
@@ -55,6 +57,7 @@ private:
     WindowSettings *m_windowSettings;
     AutoStart *m_autoStart;
     Permissions *m_permissions;
+    FilePicker *m_filePicker;
     CallSettings *m_callSettings;
     AccountManager *m_accounts;
     ContactModel *m_contacts;

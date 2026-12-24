@@ -8,9 +8,13 @@ import SilentSoftphone.Core
 
 Flickable {
     id: root
+    objectName: "settingsPage"
 
     // Account shown in the form; saving it also makes it the active one.
     property int editedAccount: -1
+    readonly property bool tls: transportBox.currentIndex === 2
+    // STUN and proxy fields; opened by itself when the account uses one of them.
+    property bool advancedOpen: false
 
     function loadAccount(index) {
         editedAccount = index
@@ -20,6 +24,11 @@ Flickable {
         domainField.text = account.domain ?? ""
         passwordField.text = account.password ?? ""
         transportBox.currentIndex = account.transport ?? 0
+        encryptionBox.currentIndex = account.mediaEncryption ?? 0
+        caFileField.text = account.caFile ?? ""
+        proxyField.text = account.proxy ?? ""
+        stunField.text = account.stunServer ?? ""
+        advancedOpen = proxyField.text !== "" || stunField.text !== ""
         accountBox.currentIndex = index
     }
 
@@ -130,17 +139,146 @@ Flickable {
                     objectName: "transportBox"
                     Layout.fillWidth: true
                     model: ["UDP", "TCP", "TLS"]
+                    onActivated: if (!root.tls) encryptionBox.currentIndex = 0
+                }
+
+                Label {
+                    text: qsTr("Media encryption (SRTP)")
+                    color: Theme.textMuted
+                    font.pixelSize: 12
+                }
+
+                AppComboBox {
+                    id: encryptionBox
+                    objectName: "encryptionBox"
+                    Layout.fillWidth: true
+                    enabled: root.tls
+                    opacity: enabled ? 1 : 0.5
+                    // Order matches SipAccount::MediaEncryption.
+                    model: [qsTr("Off"), qsTr("Optional"), qsTr("Required")]
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: !root.tls ? qsTr("Needs the TLS transport, because the keys are sent in SIP messages.")
+                        : encryptionBox.currentIndex === 0 ? qsTr("Calls are not encrypted, only the signaling is.")
+                        : encryptionBox.currentIndex === 1 ? qsTr("Calls are encrypted when the PBX supports it.")
+                        : qsTr("Calls that can't be encrypted are refused.")
+                    color: Theme.textMuted
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+
+                RowLayout {
+                    visible: root.tls
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    LabeledField {
+                        id: caFileField
+                        label: qsTr("CA certificate file, if the PBX uses its own")
+                        placeholderText: qsTr("System certificates only")
+                    }
+
+                    IconButton {
+                        Layout.alignment: Qt.AlignBottom
+                        iconName: "folder"
+                        tooltip: qsTr("Choose a file")
+                        onClicked: {
+                            const path = FilePicker.chooseCertificate(caFileField.text)
+                            if (path !== "")
+                                caFileField.text = path
+                        }
+                    }
+                }
+
+                AbstractButton {
+                    id: advancedButton
+                    objectName: "advancedButton"
+                    Layout.fillWidth: true
+                    hoverEnabled: true
+                    onClicked: root.advancedOpen = !root.advancedOpen
+
+                    contentItem: RowLayout {
+                        spacing: 4
+
+                        Label {
+                            text: qsTr("Advanced")
+                            color: advancedButton.hovered ? Theme.accent : Theme.text
+                            font.weight: Font.DemiBold
+                        }
+
+                        Icon {
+                            name: "expand_more"
+                            size: 18
+                            color: Theme.textMuted
+                            rotation: root.advancedOpen ? 180 : 0
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+                }
+
+                ColumnLayout {
+                    visible: root.advancedOpen
+                    Layout.fillWidth: true
+                    spacing: 10
+
+                    LabeledField {
+                        id: proxyField
+                        objectName: "proxyField"
+                        label: qsTr("SIP proxy (outbound)")
+                        placeholderText: qsTr("None, connect to the domain")
+                        errorText: Accounts.isServerAddress(text) ? "" : qsTr("Enter a server as host or host:port.")
+                    }
+
+                    LabeledField {
+                        id: stunField
+                        objectName: "stunField"
+                        label: qsTr("STUN server")
+                        placeholderText: qsTr("None")
+                        errorText: Accounts.isServerAddress(text) ? "" : qsTr("Enter a server as host or host:port.")
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: qsTr("STUN helps when there is no audio with a PBX on the internet. It isn't needed on a local network or over a VPN.")
+                        color: Theme.textMuted
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                // The header has room only for the start of a long reason.
+                Label {
+                    objectName: "registrationError"
+                    Layout.fillWidth: true
+                    visible: Phone.registrationStatus === "failed" && root.editedAccount === Accounts.currentIndex
+                    text: Phone.registrationText
+                    textFormat: Text.PlainText
+                    color: Theme.danger
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
                 }
 
                 PrimaryButton {
                     Layout.fillWidth: true
                     Layout.topMargin: 4
-                    enabled: !Phone.inCall
+                    enabled: !Phone.inCall && proxyField.errorText === "" && stunField.errorText === ""
                     text: root.editedAccount === Accounts.currentIndex ? qsTr("Save and register")
                                                                        : qsTr("Save and use this account")
                     onClicked: {
-                        Accounts.update(root.editedAccount, displayNameField.text, usernameField.text,
-                                        domainField.text, passwordField.text, transportBox.currentIndex)
+                        Accounts.update(root.editedAccount, {
+                            displayName: displayNameField.text,
+                            username: usernameField.text,
+                            domain: domainField.text,
+                            password: passwordField.text,
+                            transport: transportBox.currentIndex,
+                            mediaEncryption: encryptionBox.currentIndex,
+                            caFile: caFileField.text,
+                            proxy: proxyField.text,
+                            stunServer: stunField.text
+                        })
                         Accounts.activate(root.editedAccount)
                     }
                 }

@@ -49,6 +49,7 @@ MockSipService::MockSipService(QObject *parent)
 void MockSipService::registerAccount(const SipAccount &account)
 {
     m_domain = account.domain;
+    m_encryptedMedia = account.mediaEncryption != SipAccount::MediaEncryption::Off;
     const int attempt = ++m_registrationAttempt;
     const bool valid = account.isValid();
 
@@ -135,7 +136,8 @@ CallMediaInfo MockSipService::callMedia(int callId) const
         return {};
     // Speech-like flicker so the level meters have something to show.
     auto *random = QRandomGenerator::global();
-    return { 0.05 + random->bounded(0.5), 0.05 + random->bounded(0.5), QStringLiteral("PCMA 8 kHz") };
+    return { 0.05 + random->bounded(0.5), 0.05 + random->bounded(0.5), QStringLiteral("PCMA 8 kHz"),
+             m_encryptedMedia };
 }
 
 void MockSipService::playKeyTone(QChar digit)

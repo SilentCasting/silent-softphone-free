@@ -11,7 +11,7 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Network Quick QuickControls2 Widgets)
 qt_standard_project_setup(REQUIRES 6.5)
 
 qt_add_executable(SilentSoftphoneFree
@@ -28,6 +28,8 @@ qt_add_executable(SilentSoftphoneFree
     src/app/SmokeTest.cpp
     src/core/Format.h
     src/core/SipAccount.h
+    src/core/SipAddress.h
+    src/core/SipAddress.cpp
     src/core/SipTypes.h
     src/core/SipStatus.h
     src/core/SipStatus.cpp
@@ -50,6 +52,8 @@ qt_add_executable(SilentSoftphoneFree
     src/settings/CallSettings.cpp
     src/settings/WindowSettings.h
     src/settings/WindowSettings.cpp
+    src/ui/FilePicker.h
+    src/ui/FilePicker.cpp
     src/ui/ThemeManager.h
     src/ui/ThemeManager.cpp
     src/ui/TrayController.h
@@ -118,16 +122,30 @@ target_include_directories(SilentSoftphoneFree PRIVATE src)
 option(SILENTSOFTPHONE_WITH_PJSIP "Build the PJSIP SIP backend" ON)
 option(SILENTSOFTPHONE_REQUIRE_PJSIP "Fail the configure step if PJSIP is missing (CI)" OFF)
 if(SILENTSOFTPHONE_WITH_PJSIP)
+    # Use the static OpenSSL that tools/build_pjsip.sh built PJSIP with, not a system copy.
+    if(Pj_DIR AND NOT OPENSSL_ROOT_DIR)
+        get_filename_component(pjsip_openssl "${Pj_DIR}/../../../openssl" ABSOLUTE)
+        if(EXISTS "${pjsip_openssl}/include/openssl/ssl.h")
+            set(OPENSSL_ROOT_DIR "${pjsip_openssl}")
+            set(OPENSSL_USE_STATIC_LIBS TRUE)
+        endif()
+    endif()
     find_package(Pj CONFIG QUIET)
     if(Pj_FOUND)
         message(STATUS "PJSIP ${Pj_VERSION}: SIP backend enabled")
         target_sources(SilentSoftphoneFree PRIVATE
             src/sip/PjsipService.h
             src/sip/PjsipService.cpp
+            src/sip/SipProbe.h
+            src/sip/SipProbe.cpp
         )
         target_compile_definitions(SilentSoftphoneFree PRIVATE SILENTSOFTPHONE_HAS_PJSIP)
         if(WIN32)
             target_compile_definitions(SilentSoftphoneFree PRIVATE NOMINMAX)
+            # PJSIP names libssl and libcrypto in #pragma comment(lib, ...).
+            if(OPENSSL_ROOT_DIR)
+                target_link_directories(SilentSoftphoneFree PRIVATE "${OPENSSL_ROOT_DIR}/lib")
+            endif()
         endif()
         target_link_libraries(SilentSoftphoneFree PRIVATE Pj::pjsua2)
     elseif(SILENTSOFTPHONE_REQUIRE_PJSIP)
@@ -158,6 +176,7 @@ if(APPLE)
 endif()
 
 target_link_libraries(SilentSoftphoneFree PRIVATE
+    Qt6::Network
     Qt6::Quick
     Qt6::QuickControls2
     Qt6::Widgets

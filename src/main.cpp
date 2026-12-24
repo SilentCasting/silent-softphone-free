@@ -8,6 +8,7 @@
 
 #ifdef SILENTSOFTPHONE_HAS_PJSIP
 #include "sip/PjsipService.h"
+#include "sip/SipProbe.h"
 #endif
 
 #include <QApplication>
@@ -44,17 +45,21 @@ int main(int argc, char *argv[])
     const QStringList arguments = app.arguments();
 
 #ifdef SILENTSOFTPHONE_HAS_PJSIP
-    // CI check that the PJSIP stack links, starts and opens its transports.
+    // CI check that the PJSIP stack links, starts and opens its transports, TLS included.
     if (arguments.contains(QStringLiteral("--sip-check"))) {
         PjsipService sip;
         const CodecModel codecDefaults(&sip, false); // applies the default codec preferences
+        const bool encryption = sip.checkEncryption();
         std::fprintf(stderr, "%s\n", qPrintable(sip.diagnostics()));
         std::fprintf(stderr, "codecs:");
         for (const SipCodec &codec : sip.codecs())
             std::fprintf(stderr, " %s(%d)", qPrintable(codec.id), codec.priority);
         std::fprintf(stderr, "\n");
-        return sip.isReady() ? EXIT_SUCCESS : EXIT_FAILURE;
+        std::fprintf(stderr, "TLS and SRTP: %s\n", encryption ? "ok" : "NOT AVAILABLE");
+        return sip.isReady() && encryption ? EXIT_SUCCESS : EXIT_FAILURE;
     }
+    if (arguments.contains(QStringLiteral("--sip-probe")))
+        return runSipProbe(arguments);
 #endif
 
     const bool smokeTest = arguments.contains(QStringLiteral("--smoke-test"));
