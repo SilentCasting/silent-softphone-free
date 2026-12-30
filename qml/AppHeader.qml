@@ -11,7 +11,7 @@ Rectangle {
 
     readonly property bool canSwitchAccounts: Accounts.count > 1 && !Phone.inCall
 
-    implicitHeight: 60
+    implicitHeight: 60 + SafeArea.margins.top // above: a phone's status bar and camera
     color: Theme.surface
 
     Rectangle {
@@ -24,6 +24,7 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
+        anchors.topMargin: header.SafeArea.margins.top
         anchors.leftMargin: 8
         anchors.rightMargin: 8
         spacing: 8

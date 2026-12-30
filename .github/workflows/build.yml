@@ -168,10 +168,151 @@ jobs:
           # CI builds are for testing; releases keep their own copies of the archives.
           retention-days: 7
 
-  # Tag vX.Y.Z → GitHub release with both archives and notes from docs/releases/vX.Y.Z.md.
+  # The phone build, and the same app for an emulator, which runs the checks.
+  android:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Android
+            abi: arm64-v8a
+            qt_arch: android_arm64_v8a
+            type: RELEASE
+          - name: Android emulator
+            abi: x86_64
+            qt_arch: android_x86_64
+            type: DEBUG
+    env:
+      QT_VERSION: '6.10.1'
+      NDK_VERSION: '27.2.12479018' # the one that Qt 6.10 is built with
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the Android SDK packages
+        run: |
+          sdk="$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$sdk/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          packages=("platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION")
+          if [ "${{ matrix.type }}" = DEBUG ]; then
+            packages+=("emulator" "system-images;android-36;google_apis;x86_64")
+          fi
+          yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" >/dev/null
+
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@v4
+        with:
+          path: qt
+          key: qt-${{ env.QT_VERSION }}-${{ matrix.qt_arch }}
+
+      # The desktop Qt provides the build tools (moc, qmlcachegen, androiddeployqt).
+      - name: Install Qt
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q aqtinstall ninja
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          if [ "${{ steps.qt-cache.outputs.cache-hit }}" != true ]; then
+            "$RUNNER_TEMP/venv/bin/aqt" install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O qt
+            "$RUNNER_TEMP/venv/bin/aqt" install-qt all_os android "$QT_VERSION" ${{ matrix.qt_arch }} -O qt
+          fi
+
+      - name: Cache PJSIP
+        id: pjsip-cache
+        uses: actions/cache@v4
+        with:
+          path: pjsip
+          key: pjsip-2.17-Android-${{ matrix.abi }}-${{ hashFiles('tools/build_pjsip.sh') }}
+
+      - name: Build PJSIP
+        if: steps.pjsip-cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_ABI: ${{ matrix.abi }}
+        run: bash tools/build_pjsip.sh "$GITHUB_WORKSPACE/pjsip" 2.17
+
+      - name: Configure
+        run: >
+          qt/$QT_VERSION/${{ matrix.qt_arch }}/bin/qt-cmake -G Ninja -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DQT_HOST_PATH="$GITHUB_WORKSPACE/qt/$QT_VERSION/gcc_64"
+          -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT"
+          -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT"
+          -DQT_ANDROID_DEPLOYMENT_TYPE=${{ matrix.type }}
+          -DSILENTSOFTPHONE_REQUIRE_PJSIP=ON
+          -DPj_DIR="$GITHUB_WORKSPACE/pjsip/lib/cmake/Pj"
+
+      - name: Build
+        run: cmake --build build --target apk
+
+      - name: Check in the emulator
+        if: matrix.type == 'DEBUG'
+        run: |
+          # Lets this user open /dev/kvm; without it the emulator is far too slow.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          bash tests/android_test.sh build/android-build/build/outputs/apk/debug/android-build-debug.apk screenshots
+
+      - name: Upload screenshots
+        if: always() && matrix.type == 'DEBUG'
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots-Android
+          path: screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Android installs an update only if it is signed with the same key as the installed
+      # app. Releases use the project's key from the repository secrets; every other build
+      # gets a key of its own and "test" in its name.
+      - name: Package
+        if: matrix.type == 'RELEASE'
+        env:
+          RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          KEYSTORE: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.ANDROID_KEYSTORE_PASSWORD || 'test-build' }}
+        run: |
+          keystore="$RUNNER_TEMP/release.keystore"
+          name="SilentSoftphoneFree-Android-arm64"
+          if [ "$RELEASE" = true ]; then
+            [ -n "$KEYSTORE" ] || { echo "::error::The secret ANDROID_KEYSTORE_BASE64 is missing"; exit 1; }
+            printf %s "$KEYSTORE" | base64 -d > "$keystore"
+          else
+            name="$name-test"
+            keytool -genkeypair -keystore "$keystore" -storepass:env KEYSTORE_PASSWORD -alias test \
+              -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Silent Softphone Free test build"
+          fi
+          mkdir -p dist
+          tools="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          "$tools/zipalign" -P 16 4 build/android-build/build/outputs/apk/release/android-build-release-unsigned.apk "dist/$name.apk"
+          "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD "dist/$name.apk"
+          rm "$keystore"
+          "$tools/apksigner" verify --print-certs "dist/$name.apk"
+          "$tools/aapt2" dump badging "dist/$name.apk" | grep -E "^package|SdkVersion|native-code"
+          ls -l dist
+
+      - name: Upload artifact
+        if: matrix.type == 'RELEASE'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SilentSoftphoneFree-Android
+          path: dist/*.apk
+          retention-days: 7
+
+  # Tag vX.Y.Z → GitHub release with all packages and notes from docs/releases/vX.Y.Z.md.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -191,7 +332,7 @@ jobs:
         run: |
           notes="docs/releases/${GITHUB_REF_NAME}.md"
           if [ -f "$notes" ]; then notes_args=(--notes-file "$notes"); else notes_args=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" assets/*.zip \
+          gh release create "$GITHUB_REF_NAME" assets/*.zip assets/*.apk \
             --verify-tag \
             --title "Silent Softphone Free ${GITHUB_REF_NAME#v}" \
             "${notes_args[@]}"

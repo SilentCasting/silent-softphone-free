@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Ihor Martseniuk and Silent Softphone Free contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<!-- Only the log can be shared, not the settings next to it. -->
+<paths>
+    <files-path name="logs" path="logs/" />
+</paths>

@@ -9,9 +9,10 @@
 #include "core/CallSession.h"
 #include "core/SipAddress.h"
 #include "models/CallHistoryModel.h"
+#include "platform/Mobile.h"
 #include "settings/AccountManager.h"
+#include "ui/StatusIcon.h"
 #include "ui/ThemeManager.h"
-#include "ui/TrayController.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -244,7 +245,7 @@ void SmokeTest::start()
     // History, then Settings with a ComboBox popup open, in both themes.
     after(kSettleMs, QStringLiteral("history light"), [this] {
         screenshot(QStringLiteral("3-history-light"));
-        setRootProperty("height", 2300);
+        resizeWindow("height", 2300);
         setRootProperty("currentTab", 3);
         setComboPopupOpen("transportBox", true);
     });
@@ -263,7 +264,7 @@ void SmokeTest::start()
     after(kSettleMs, QStringLiteral("settings with TLS and advanced fields"), [this] {
         screenshot(QStringLiteral("3-settings-tls-dark"));
         setRootProperty("currentTab", 0);
-        setRootProperty("height", 640); // the window's minimum height
+        resizeWindow("height", 640); // the window's minimum height
         m_application.accounts()->update(0, {
             { QStringLiteral("transport"), int(SipAccount::Transport::Tls) },
             { QStringLiteral("mediaEncryption"), int(SipAccount::MediaEncryption::Required) },
@@ -278,7 +279,7 @@ void SmokeTest::start()
     waitFor(QStringLiteral("lock on an encrypted call"), [this] { return itemVisible("encryptedIcon"); }, {});
     after(kSettleMs, QStringLiteral("call at minimum height"), [this] {
         screenshot(QStringLiteral("4-call-dark-min-height"));
-        setRootProperty("width", 900);
+        resizeWindow("width", 900);
     });
     after(kSettleMs, QStringLiteral("wide layout"), [this, phone] {
         screenshot(QStringLiteral("5-call-wide-dark"));
@@ -342,6 +343,8 @@ bool SmokeTest::idle() const
 
 bool SmokeTest::popupVisible() const
 {
+    if (Mobile::ringsByItself())
+        return callIn(CallSession::Alerting); // the system shows the call there
     const QQuickWindow *popup = popupWindow();
     return popup && popup->isVisible();
 }
@@ -395,8 +398,8 @@ void SmokeTest::saveTrayIcons() const
             const int missed = i == states.size() - 1 ? 3 : 0;
             const int x = 16 + i * columnWidth;
             const int y = row * 80 + 8;
-            painter.drawImage(x, y, TrayController::renderStatusIcon(states.at(i), missed, 64));
-            painter.drawImage(x + 72, y + 16, TrayController::renderStatusIcon(states.at(i), missed, 32));
+            painter.drawImage(x, y, StatusIcon::render(states.at(i), missed, 64));
+            painter.drawImage(x + 72, y + 16, StatusIcon::render(states.at(i), missed, 32));
         }
     }
     painter.end();
@@ -428,4 +431,15 @@ void SmokeTest::setRootProperty(const char *name, const QVariant &value) const
 {
     if (QObject *object = root())
         object->setProperty(name, value);
+}
+
+// On a phone the window always fills the screen.
+void SmokeTest::resizeWindow(const char *dimension, int size) const
+{
+#ifndef Q_OS_ANDROID
+    setRootProperty(dimension, size);
+#else
+    Q_UNUSED(dimension)
+    Q_UNUSED(size)
+#endif
 }

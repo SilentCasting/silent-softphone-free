@@ -6,10 +6,16 @@
 #include <QDir>
 #include <QFileDialog>
 
-QString FilePicker::chooseCertificate(const QString &current) const
+FilePicker::FilePicker(QObject *parent)
+    : QObject(parent)
+{
+}
+
+void FilePicker::chooseCertificate(const QString &current)
 {
     const QString path = QFileDialog::getOpenFileName(
         nullptr, tr("Choose a CA certificate"), current.isEmpty() ? QDir::homePath() : current,
         tr("Certificates (*.pem *.crt *.cer *.der);;All files (*)"));
-    return QDir::toNativeSeparators(path);
+    if (!path.isEmpty())
+        emit certificateChosen(QDir::toNativeSeparators(path));
 }

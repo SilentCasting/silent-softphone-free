@@ -27,7 +27,8 @@ A lightweight, free and open-source SIP softphone for **Windows** and **macOS**,
 Qt 6 and PJSIP.
 
 > **Status:** early development. Builds are not code-signed yet (see
-> [Download](#download)).
+> [Download](#download)). An **Android** version is in the works: it can be built from source
+> (see [Android](#android)), there is no download yet.
 
 ### Features
 
@@ -110,7 +111,7 @@ media_encryption=sdes
 
 ### Building from source
 
-Requirements: Qt 6.5+ (CI uses 6.10.1), CMake 3.21+, a C++17 compiler (MSVC 2022 on Windows,
+Requirements: Qt 6.9+ (CI uses 6.10.1), CMake 3.21+, a C++17 compiler (MSVC 2022 on Windows,
 Xcode on macOS), Perl; on Windows, Git Bash, Ninja and Strawberry Perl for the PJSIP script
 (NASM is optional and makes the encryption code faster). The script also builds OpenSSL.
 
@@ -123,6 +124,31 @@ cmake --build build --config Release
 On Windows, run `build_pjsip.sh` from a Visual Studio developer environment (it builds with
 Ninja and MSVC). Without `Pj_DIR` the app builds with the mock SIP backend only.
 
+#### Android
+
+Needs Linux or macOS, JDK 17, the Android SDK (platform 36, build-tools 36.0.0), NDK
+27.2.12479018, and Qt for Android next to the desktop Qt of the same version. The app runs on
+Android 9 and newer.
+
+```bash
+export ANDROID_SDK_ROOT=<sdk> ANDROID_NDK_ROOT=<sdk>/ndk/27.2.12479018
+ANDROID_ABI=arm64-v8a tools/build_pjsip.sh "$PWD/pjsip-android"
+<Qt>/6.10.1/android_arm64_v8a/bin/qt-cmake -G Ninja -S . -B build-android \
+  -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=<Qt>/6.10.1/gcc_64 \
+  -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+  -DQT_ANDROID_DEPLOYMENT_TYPE=DEBUG -DPj_DIR="$PWD/pjsip-android/lib/cmake/Pj"
+cmake --build build-android --target apk
+```
+
+`DEBUG` gives an APK that installs right away; `RELEASE` gives one that has to be signed first
+(the CI job *Android* shows how). For an emulator use `x86_64` and `android_x86_64`.
+
+- Calls arrive in the background as long as the app stays connected, which its notification
+  shows. There is no push server, so this uses more battery; Settings → Calls turns it off.
+- Swiping the app away in the list of recent apps stops the calls, and the app doesn't start by
+  itself after a restart of the phone.
+- Allow **unrestricted battery use** in Settings → Permissions, otherwise Android may stop the app.
+
 | Option | Effect |
 |---|---|
 | `--mock-sip` | Simulated PBX instead of PJSIP (sandbox: demo account, nothing saved) |
@@ -131,11 +157,12 @@ Ninja and MSVC). Without `Pj_DIR` the app builds with the mock SIP backend only.
 | `--sip-probe …` | Register and make one call without the UI; used by `tests/sip_test.py` (CI) |
 | `--smoke-test` | Run the call scenario against the mock backend and exit (CI) |
 | `--screenshots <dir>` | With `--smoke-test`: save screenshots of key UI states |
+| `--output <file>` | Write the log messages to a file; used by `tests/android_test.sh` (CI) |
 
 **Logs:** Settings → Diagnostics → Open log folder. The log is `silentsoftphone.log`
 (`%LOCALAPPDATA%\SilentSoftphone\SilentSoftphoneFree\logs` on Windows,
 `~/Library/Application Support/SilentSoftphone/SilentSoftphoneFree/logs` on macOS);
-the previous run is kept as `.log.1`.
+the previous run is kept as `.log.1`. On Android: Settings → Diagnostics → Share the log.
 
 ### Project layout
 
@@ -147,10 +174,14 @@ src/
   controllers/   PhoneController: call workflows for the UI
   models/        Contacts, call history, codecs
   settings/      Accounts, call settings, window settings
+  platform/      Permissions, and the bridge to Android (Mobile)
   ui/            ThemeManager, TrayController
 qml/             Screens and components
+android/         Android manifest, resources and the Java part: background service,
+                 notifications, sound outputs, ringing
 assets/          App icon, macOS Info.plist, Windows resources
-tests/           sip_test.py: the real SIP stack against a small local SIP server
+tests/           sip_test.py: the real SIP stack against a small local SIP server;
+                 android_test.sh: the app's own checks in an Android emulator
 tools/           make_icons.py (icons), build_pjsip.sh (PJSIP and OpenSSL build)
 docs/            Architecture, roadmap, release notes
 site/            Website (GitHub Pages)
@@ -179,7 +210,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ROADMAP.md](docs/ROAD
 Легкий, безкоштовний SIP softphone з відкритим кодом для **Windows** і **macOS** на Qt 6 та PJSIP.
 
 > **Статус:** рання розробка. Збірки поки не підписані (див.
-> [Завантаження](#завантаження)).
+> [Завантаження](#завантаження)). Версія для **Android** у роботі: її можна зібрати з вихідного
+> коду (див. [Android](#android-1)), готового файлу для завантаження ще немає.
 
 ### Можливості
 
@@ -263,7 +295,7 @@ media_encryption=sdes
 
 ### Збірка з вихідного коду
 
-Потрібно: Qt 6.5+ (CI використовує 6.10.1), CMake 3.21+, компілятор C++17 (MSVC 2022 на Windows,
+Потрібно: Qt 6.9+ (CI використовує 6.10.1), CMake 3.21+, компілятор C++17 (MSVC 2022 на Windows,
 Xcode на macOS), Perl; на Windows — Git Bash, Ninja і Strawberry Perl для скрипта PJSIP (NASM
 необов'язковий, він пришвидшує шифрування). Скрипт збирає також OpenSSL.
 
@@ -276,6 +308,32 @@ cmake --build build --config Release
 На Windows запускайте `build_pjsip.sh` із середовища розробника Visual Studio (збірка через
 Ninja і MSVC). Без `Pj_DIR` застосунок збирається лише з mock-бекендом.
 
+#### Android
+
+Потрібні Linux або macOS, JDK 17, Android SDK (platform 36, build-tools 36.0.0), NDK
+27.2.12479018 і Qt для Android поруч із десктопним Qt тієї самої версії. Застосунок працює на
+Android 9 і новіших.
+
+```bash
+export ANDROID_SDK_ROOT=<sdk> ANDROID_NDK_ROOT=<sdk>/ndk/27.2.12479018
+ANDROID_ABI=arm64-v8a tools/build_pjsip.sh "$PWD/pjsip-android"
+<Qt>/6.10.1/android_arm64_v8a/bin/qt-cmake -G Ninja -S . -B build-android \
+  -DCMAKE_BUILD_TYPE=Release -DQT_HOST_PATH=<Qt>/6.10.1/gcc_64 \
+  -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+  -DQT_ANDROID_DEPLOYMENT_TYPE=DEBUG -DPj_DIR="$PWD/pjsip-android/lib/cmake/Pj"
+cmake --build build-android --target apk
+```
+
+`DEBUG` дає APK, який можна одразу встановити; `RELEASE` — такий, що його спершу треба підписати
+(як саме, видно в завданні CI *Android*). Для емулятора вкажіть `x86_64` і `android_x86_64`.
+
+- Дзвінки надходять у фоні, поки застосунок на зв'язку; це показує його сповіщення. Push-сервера
+  немає, тому батарея витрачається швидше; вимкнути можна в Settings → Calls.
+- Якщо змахнути застосунок зі списку недавніх, дзвінки припиняться. Після перезавантаження
+  телефона він сам не запускається.
+- Дозвольте **необмежене використання батареї** в Settings → Permissions, інакше Android може
+  зупинити застосунок.
+
 | Параметр | Дія |
 |---|---|
 | `--mock-sip` | Симуляція АТС замість PJSIP (пісочниця: демо-акаунт, нічого не зберігається) |
@@ -284,11 +342,12 @@ Ninja і MSVC). Без `Pj_DIR` застосунок збирається лиш
 | `--sip-probe …` | Зареєструватися й зробити один дзвінок без UI; для `tests/sip_test.py` (CI) |
 | `--smoke-test` | Прогнати сценарій дзвінків на mock-бекенді й вийти (CI) |
 | `--screenshots <dir>` | Разом із `--smoke-test`: зберегти скріншоти ключових станів UI |
+| `--output <file>` | Писати повідомлення журналу у файл; для `tests/android_test.sh` (CI) |
 
 **Журнал:** Settings → Diagnostics → Open log folder. Файл `silentsoftphone.log`
 (`%LOCALAPPDATA%\SilentSoftphone\SilentSoftphoneFree\logs` на Windows,
 `~/Library/Application Support/SilentSoftphone/SilentSoftphoneFree/logs` на macOS);
-попередній запуск зберігається як `.log.1`.
+попередній запуск зберігається як `.log.1`. На Android: Settings → Diagnostics → Share the log.
 
 ### Структура проєкту
 
@@ -300,10 +359,14 @@ src/
   controllers/   PhoneController: сценарії дзвінків для UI
   models/        Контакти, історія дзвінків, кодеки
   settings/      Акаунти, налаштування дзвінків і вікна
+  platform/      Дозволи та міст до Android (Mobile)
   ui/            ThemeManager, TrayController
 qml/             Екрани та компоненти
+android/         Маніфест, ресурси та Java-частина для Android: фоновий сервіс,
+                 сповіщення, вибір динаміка, мелодія дзвінка
 assets/          Іконка, Info.plist для macOS, ресурси Windows
-tests/           sip_test.py: справжній SIP-стек проти невеликого локального SIP-сервера
+tests/           sip_test.py: справжній SIP-стек проти невеликого локального SIP-сервера;
+                 android_test.sh: власні перевірки застосунку в емуляторі Android
 tools/           make_icons.py (іконки), build_pjsip.sh (збірка PJSIP і OpenSSL)
 docs/            Архітектура, план розвитку, описи релізів
 site/            Вебсайт (GitHub Pages)

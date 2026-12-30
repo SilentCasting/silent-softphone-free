@@ -19,6 +19,8 @@ public:
     RegistrationState registrationState() const override { return m_registrationState; }
     void registerAccount(const SipAccount &account) override;
     void unregisterAccount() override;
+    void networkChanged() override {}
+    void setMicrophoneAllowed(bool) override {}
 
     int makeCall(const QString &uri) override;
     void answer(int callId) override;

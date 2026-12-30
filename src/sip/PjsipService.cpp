@@ -20,6 +20,11 @@
 #include <QStringList>
 #include <QTimer>
 
+#include <openssl/err.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
+
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -94,33 +99,71 @@ QString describeCallError(const pj::Error &error)
     return reason;
 }
 
+// The certificates in a PEM or DER file, as PEM; empty if there are none. OpenSSL reads them,
+// not QSslCertificate: Qt can't do that on Android without an OpenSSL library of its own.
+std::string readCertificates(const QByteArray &file)
+{
+    const std::unique_ptr<BIO, decltype(&BIO_free)> in(BIO_new_mem_buf(file.constData(), int(file.size())), BIO_free);
+    const std::unique_ptr<BIO, decltype(&BIO_free)> out(BIO_new(BIO_s_mem()), BIO_free);
+    const auto write = [&out](X509 *certificate) {
+        PEM_write_bio_X509(out.get(), certificate);
+        X509_free(certificate);
+    };
+    while (X509 *certificate = PEM_read_bio_X509(in.get(), nullptr, nullptr, nullptr))
+        write(certificate);
+    if (BIO_pending(out.get()) == 0) {
+        (void)BIO_reset(in.get());
+        if (X509 *certificate = d2i_X509_bio(in.get(), nullptr))
+            write(certificate);
+    }
+    ERR_clear_error(); // the loop ends with "no more certificates", which PJSIP must not see
+
+    char *data = nullptr;
+    const long size = BIO_get_mem_data(out.get(), &data);
+    return size > 0 ? std::string(data, size_t(size)) : std::string();
+}
+
+// PEM bundle of the CAs that the system trusts.
+std::string systemCertificates()
+{
+    std::string bundle;
+#ifdef Q_OS_ANDROID
+    // The first directory is the list that Android 14 and later keep up to date.
+    for (const char *path : { "/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts" }) {
+        const QDir directory(QString::fromLatin1(path));
+        for (const QString &name : directory.entryList({ QStringLiteral("*.0") }, QDir::Files)) {
+            QFile file(directory.filePath(name));
+            if (file.open(QIODevice::ReadOnly))
+                bundle += readCertificates(file.readAll());
+        }
+        if (!bundle.empty())
+            break;
+    }
+#else
+    for (const QSslCertificate &certificate : QSslConfiguration::systemCaCertificates())
+        bundle += certificate.toPem().toStdString();
+#endif
+    return bundle;
+}
+
 // PEM bundle for checking server certificates: the system's CAs (OpenSSL doesn't read the
 // Windows and macOS certificate stores itself) plus the account's own CA file, if any.
 // `error` is set if that file can't be used.
 std::string trustedCertificates(const QString &caFile, QString *error)
 {
-    QList<QSslCertificate> certificates = QSslConfiguration::systemCaCertificates();
-    if (!caFile.isEmpty()) {
-        QFile file(caFile);
-        if (!file.open(QIODevice::ReadOnly)) {
-            *error = translate("the CA certificate file could not be opened: %1").arg(QDir::toNativeSeparators(caFile));
-            return {};
-        }
-        const QByteArray data = file.readAll();
-        QList<QSslCertificate> own = QSslCertificate::fromData(data, QSsl::Pem);
-        if (own.isEmpty())
-            own = QSslCertificate::fromData(data, QSsl::Der);
-        if (own.isEmpty()) {
-            *error = translate("the CA certificate file contains no certificate: %1").arg(QDir::toNativeSeparators(caFile));
-            return {};
-        }
-        certificates += own;
+    if (caFile.isEmpty())
+        return systemCertificates();
+    QFile file(caFile);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = translate("the CA certificate file could not be opened: %1").arg(QDir::toNativeSeparators(caFile));
+        return {};
     }
-
-    std::string bundle;
-    for (const QSslCertificate &certificate : std::as_const(certificates))
-        bundle += certificate.toPem().toStdString();
-    return bundle;
+    const std::string own = readCertificates(file.readAll());
+    if (own.empty()) {
+        *error = translate("the CA certificate file contains no certificate: %1").arg(QDir::toNativeSeparators(caFile));
+        return {};
+    }
+    return systemCertificates() + own;
 }
 
 // Why PJSIP refused a server certificate; status is a set of pj_ssl_cert_verify_flag_t.
@@ -612,6 +655,31 @@ void PjsipService::unregisterAccount()
     // account can't be used for calls afterwards.
     d->account.reset();
     setRegistrationState(RegistrationState::Unregistered);
+}
+
+void PjsipService::networkChanged()
+{
+    if (!d->ready || !d->account)
+        return;
+    qCInfo(lcSip) << "the network changed, reconnecting";
+    try {
+        d->endpoint.handleIpChange(pj::IpChangeParam());
+    } catch (const pj::Error &error) {
+        qCWarning(lcSip) << "reconnecting after a network change failed:" << fromStd(error.info());
+    }
+}
+
+void PjsipService::setMicrophoneAllowed(bool allowed)
+{
+    if (!d->ready)
+        return;
+    try {
+        // An open device is opened again in the new mode, otherwise the next call does it.
+        d->endpoint.audDevManager().setSndDevMode(PJSUA_SND_DEV_NO_IMMEDIATE_OPEN
+                                                  | (allowed ? 0 : PJSUA_SND_DEV_SPEAKER_ONLY));
+    } catch (const pj::Error &error) {
+        qCWarning(lcSip) << "switching the sound device failed:" << fromStd(error.info());
+    }
 }
 
 int PjsipService::makeCall(const QString &uri)

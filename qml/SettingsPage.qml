@@ -40,6 +40,13 @@ Flickable {
 
     Component.onCompleted: loadAccount(Accounts.currentIndex)
 
+    Connections {
+        target: FilePicker
+        function onCertificateChosen(path) {
+            caFileField.text = path
+        }
+    }
+
     ColumnLayout {
         id: column
         x: 16
@@ -109,6 +116,7 @@ Flickable {
                 LabeledField {
                     id: displayNameField
                     label: qsTr("Display name")
+                    inputMethodHints: Qt.ImhNone
                 }
 
                 LabeledField {
@@ -126,6 +134,7 @@ Flickable {
                     id: passwordField
                     label: qsTr("Password")
                     echoMode: TextInput.Password
+                    inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                 }
 
                 Label {
@@ -184,11 +193,7 @@ Flickable {
                         Layout.alignment: Qt.AlignBottom
                         iconName: "folder"
                         tooltip: qsTr("Choose a file")
-                        onClicked: {
-                            const path = FilePicker.chooseCertificate(caFileField.text)
-                            if (path !== "")
-                                caFileField.text = path
-                        }
+                        onClicked: FilePicker.chooseCertificate(caFileField.text)
                     }
                 }
 
@@ -300,6 +305,26 @@ Flickable {
                 model: [qsTr("Auto (RFC 2833, then SIP INFO)"), "RFC 2833", "SIP INFO"]
                 currentIndex: CallSettings.dtmfMethod
                 onActivated: (index) => CallSettings.dtmfMethod = index
+            }
+
+            AppCheckBox {
+                objectName: "backgroundCallsBox"
+                Layout.fillWidth: true
+                visible: Mobile.available
+                text: qsTr("Receive calls in the background")
+                checked: Mobile.backgroundCalls
+                onToggled: Mobile.backgroundCalls = checked
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: Mobile.available
+                text: Mobile.backgroundCalls
+                      ? qsTr("The app stays connected and uses more battery. Closing it in the list of recent apps stops the calls.")
+                      : qsTr("Calls ring only while the app is on the screen.")
+                color: Theme.textMuted
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
 
             AppCheckBox {
@@ -447,6 +472,23 @@ Flickable {
             }
 
             PermissionRow {
+                visible: Mobile.available
+                title: qsTr("Unrestricted battery use")
+                detail: qsTr("Android may otherwise stop the app in the background, and calls won't ring.")
+                status: Permissions.battery
+                onRequested: Permissions.openSettings("battery")
+            }
+
+            PermissionRow {
+                visible: Mobile.available && Permissions.lockScreen !== "granted"
+                title: qsTr("Full screen notifications")
+                detail: qsTr("Shows an incoming call over the lock screen.")
+                status: Permissions.lockScreen
+                onRequested: Permissions.openSettings("lockScreen")
+            }
+
+            PermissionRow {
+                visible: Qt.platform.os === "osx"
                 title: qsTr("Local network")
                 detail: qsTr("Needed when your PBX is on the local network. macOS asks on the first connection.")
                 showStatus: false
@@ -460,17 +502,19 @@ Flickable {
             Label {
                 Layout.fillWidth: true
                 visible: Diagnostics.logFile !== ""
-                text: qsTr("SIP log: %1").arg(Diagnostics.logFile)
+                text: Mobile.available
+                      ? qsTr("The SIP log helps to find out why calls don't work. It contains phone numbers and server addresses, so send it only to people you trust.")
+                      : qsTr("SIP log: %1").arg(Diagnostics.logFile)
                 color: Theme.textMuted
                 font.pixelSize: 12
-                wrapMode: Text.WrapAnywhere
+                wrapMode: Text.Wrap
             }
 
             Button {
                 Layout.fillWidth: true
                 visible: Diagnostics.logFile !== ""
-                text: qsTr("Open log folder")
-                onClicked: Diagnostics.openLogFolder()
+                text: Mobile.available ? qsTr("Share the log") : qsTr("Open log folder")
+                onClicked: Mobile.available ? Mobile.shareFile(Diagnostics.logFile) : Diagnostics.openLogFolder()
             }
 
             Label {

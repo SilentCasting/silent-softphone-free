@@ -11,10 +11,16 @@
 #include "sip/SipProbe.h"
 #endif
 
-#include <QApplication>
+#include <QFile>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+
+#ifdef QT_WIDGETS_LIB
+#include <QApplication>
+#else
+#include <QGuiApplication>
+#endif
 
 #include <cstdio>
 #include <memory>
@@ -31,7 +37,15 @@ QString argumentValue(const QStringList &arguments, const QString &name)
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_ANDROID
+    // PhoneActivity ends the process once main() has returned; Qt's thread must not do it too.
+    qputenv("QT_ANDROID_NO_EXIT_CALL", "1");
+#endif
+#ifdef QT_WIDGETS_LIB
     QApplication app(argc, argv); // QApplication: the tray icon and its menu are widgets
+#else
+    QGuiApplication app(argc, argv);
+#endif
     // These names place the settings and logs: registry HKCU\Software\SilentSoftphone\SilentSoftphoneFree
     // on Windows, io.github.silentcasting.SilentSoftphoneFree.plist on macOS.
     QGuiApplication::setOrganizationName(QStringLiteral("SilentSoftphone"));
@@ -43,6 +57,10 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
     const QStringList arguments = app.arguments();
+    // The checks below report to stderr, which an Android app doesn't have.
+    if (const QString output = argumentValue(arguments, QStringLiteral("--output"));
+        !output.isEmpty() && std::freopen(QFile::encodeName(output).constData(), "w", stderr))
+        std::setvbuf(stderr, nullptr, _IONBF, 0);
 
 #ifdef SILENTSOFTPHONE_HAS_PJSIP
     // CI check that the PJSIP stack links, starts and opens its transports, TLS included.
@@ -79,7 +97,7 @@ int main(int argc, char *argv[])
 
     std::unique_ptr<SmokeTest> smoke;
     if (!smokeTest)
-        application.requestPermissions(); // macOS prompts right away, not in the middle of a call
+        application.requestPermissions(); // the system asks right away, not in the middle of a call
     if (smokeTest) {
         smoke = std::make_unique<SmokeTest>(application, engine,
                                             argumentValue(arguments, QStringLiteral("--screenshots")));

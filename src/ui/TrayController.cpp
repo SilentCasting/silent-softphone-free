@@ -5,6 +5,7 @@
 
 #include "controllers/PhoneController.h"
 #include "settings/AccountManager.h"
+#include "ui/StatusIcon.h"
 
 #include <QAction>
 #include <QCoreApplication>
@@ -20,17 +21,6 @@ namespace {
 constexpr auto kHintShownKey = "tray/hintShown";
 constexpr int kMessageTimeoutMs = 6000;
 
-QColor statusColor(const QString &status)
-{
-    if (status == QLatin1String("registered"))
-        return QColor::fromRgb(0x22C55E);
-    if (status == QLatin1String("registering"))
-        return QColor::fromRgb(0xF59E0B);
-    if (status == QLatin1String("failed"))
-        return QColor::fromRgb(0xEF4444);
-    return QColor::fromRgb(0x8D97A6);
-}
-
 } // namespace
 
 TrayController::TrayController(PhoneController *phone, AccountManager *accounts, QObject *parent)
@@ -44,7 +34,7 @@ TrayController::TrayController(PhoneController *phone, AccountManager *accounts,
     // Closing the window only hides it; the tray keeps the app and its registration alive.
     QGuiApplication::setQuitOnLastWindowClosed(false);
 
-    m_menu = std::make_unique<QMenu>();
+    m_menu = new QMenu;
     connect(m_menu->addAction(tr("Show Silent Softphone Free")), &QAction::triggered, this, &TrayController::showWindow);
     m_menu->addSeparator();
     m_accountsMenu = m_menu->addMenu(tr("Account"));
@@ -56,7 +46,7 @@ TrayController::TrayController(PhoneController *phone, AccountManager *accounts,
     connect(m_menu->addAction(tr("Quit")), &QAction::triggered, this, &TrayController::quit);
 
     m_tray = new QSystemTrayIcon(this);
-    m_tray->setContextMenu(m_menu.get());
+    m_tray->setContextMenu(m_menu);
     connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
 #ifdef Q_OS_MACOS
         Q_UNUSED(reason) // a click on the menu bar icon opens the menu
@@ -81,7 +71,10 @@ TrayController::TrayController(PhoneController *phone, AccountManager *accounts,
     m_tray->show();
 }
 
-TrayController::~TrayController() = default;
+TrayController::~TrayController()
+{
+    delete m_menu; // a widget without a parent
+}
 
 void TrayController::attach(QWindow *window)
 {
@@ -141,56 +134,11 @@ void TrayController::quit()
     QCoreApplication::quit();
 }
 
-QIcon TrayController::statusIcon(const QString &status, int missedCalls)
-{
-    QIcon icon;
-    for (const int size : { 16, 20, 24, 32, 40, 48, 64 })
-        icon.addPixmap(QPixmap::fromImage(renderStatusIcon(status, missedCalls, size)));
-    return icon;
-}
-
-QImage TrayController::renderStatusIcon(const QString &status, int missedCalls, int size)
-{
-    static const QImage appIcon(QStringLiteral(":/assets/icon/app.png"));
-
-    QImage image(size, size, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    painter.drawImage(QRectF(0, 0, size, size), appIcon);
-
-    // Status dot, bottom-right, with a white ring so it reads on any taskbar color.
-    const qreal ring = qMax(1.0, size / 16.0);
-    const qreal dot = size * 0.42;
-    painter.setPen(QPen(Qt::white, ring));
-    painter.setBrush(statusColor(status));
-    painter.drawEllipse(QRectF(size - dot, size - dot, dot, dot).adjusted(ring / 2, ring / 2, -ring / 2, -ring / 2));
-
-    // Missed calls: red badge, top-right; the count only where it is legible.
-    if (missedCalls > 0) {
-        const qreal badge = size * 0.5;
-        const QRectF badgeRect = QRectF(size - badge, 0, badge, badge).adjusted(ring / 2, ring / 2, -ring / 2, -ring / 2);
-        painter.setBrush(QColor::fromRgb(0xEF4444));
-        painter.drawEllipse(badgeRect);
-        if (size >= 24) {
-            QFont font = painter.font();
-            font.setBold(true);
-            font.setPixelSize(int(badge * 0.62));
-            painter.setFont(font);
-            painter.setPen(Qt::white);
-            painter.drawText(badgeRect, Qt::AlignCenter,
-                             missedCalls > 9 ? QStringLiteral("9+") : QString::number(missedCalls));
-        }
-    }
-    return image;
-}
-
 void TrayController::updateIcon()
 {
     if (!m_tray)
         return;
-    m_tray->setIcon(statusIcon(m_phone->registrationStatus(), m_missedCalls));
+    m_tray->setIcon(StatusIcon::icon(m_phone->registrationStatus(), m_missedCalls));
     QString toolTip = QStringLiteral("Silent Softphone Free\n") + m_phone->registrationText();
     if (m_missedCalls > 0)
         toolTip += u'\n' + tr("Missed calls: %1").arg(m_missedCalls);

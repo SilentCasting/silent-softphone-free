@@ -3,12 +3,8 @@
 
 #pragma once
 
-#include <QIcon>
-#include <QImage>
 #include <QObject>
 #include <QPointer>
-
-#include <memory>
 
 class AccountManager;
 class PhoneController;
@@ -19,6 +15,7 @@ class QWindow;
 // System tray / menu bar icon: registration status, missed-call badge, and a menu to
 // show the window, switch accounts, open settings or quit. When a tray is available
 // the app keeps running after its window is closed, so it can still take calls.
+// Phones have no tray: TrayController_none.cpp is built there and `available` is false.
 class TrayController : public QObject
 {
     Q_OBJECT
@@ -37,11 +34,6 @@ public:
     Q_INVOKABLE void notifyHiddenToTray();
     Q_INVOKABLE void quit();
 
-    // App icon with a status dot ("registered" | "registering" | "failed" | "offline")
-    // and an optional missed-call badge.
-    static QIcon statusIcon(const QString &status, int missedCalls);
-    static QImage renderStatusIcon(const QString &status, int missedCalls, int size);
-
 signals:
     void settingsRequested();
 
@@ -55,7 +47,7 @@ private:
     PhoneController *m_phone;
     AccountManager *m_accounts;
     QPointer<QWindow> m_window;
-    std::unique_ptr<QMenu> m_menu;
+    QMenu *m_menu = nullptr;
     QMenu *m_accountsMenu = nullptr;
     QSystemTrayIcon *m_tray = nullptr;
     int m_missedCalls = 0;

@@ -12,8 +12,13 @@ class FilePicker : public QObject
     Q_OBJECT
 
 public:
-    using QObject::QObject;
+    explicit FilePicker(QObject *parent = nullptr);
 
-    // Starts in the folder of `current`; returns an empty string if the user cancels.
-    Q_INVOKABLE QString chooseCertificate(const QString &current) const;
+    // Starts in the folder of `current` where the system allows it.
+    Q_INVOKABLE void chooseCertificate(const QString &current);
+
+signals:
+    // Not emitted if the user cancels. On Android `path` is a copy inside the app's own
+    // storage, because access to the original ends with the dialog.
+    void certificateChosen(const QString &path);
 };

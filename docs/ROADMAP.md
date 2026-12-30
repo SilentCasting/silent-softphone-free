@@ -26,6 +26,12 @@ and a modern look with light and dark themes. Free and open source.
 - SIP log file
 - CI for Windows and macOS with an automated smoke test and screenshots
 
+### In progress
+
+- Android version, installed from an APK file: calls, also in the background and over the lock
+  screen, work in the emulator. Still to do: tests on real phones, the signing key, the first
+  release
+
 ### Next
 
 - Audio device selection (microphone, speaker, ringer) and custom ringtones
@@ -73,6 +79,12 @@ and a modern look with light and dark themes. Free and open source.
 - Світла, темна та системна теми; адаптивний макет
 - SIP-журнал у файл
 - CI для Windows і macOS з автоматичним smoke-тестом і скріншотами
+
+### У роботі
+
+- Версія для Android, що встановлюється з файлу APK: дзвінки, зокрема у фоні та поверх екрана
+  блокування, працюють в емуляторі. Залишилося: перевірка на справжніх телефонах, ключ підпису,
+  перший реліз
 
 ### Далі
 

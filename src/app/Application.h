@@ -15,6 +15,7 @@ class ContactModel;
 class Diagnostics;
 class FilePicker;
 class ISipService;
+class Mobile;
 class Permissions;
 class PhoneController;
 class QQmlApplicationEngine;
@@ -45,7 +46,7 @@ public:
     CallHistoryModel *history() const { return m_history; }
     AccountManager *accounts() const { return m_accounts; }
 
-    // Asks the OS for the permissions calls need (macOS: microphone, notifications).
+    // Asks the OS for the permissions calls need (macOS, Android: microphone, notifications).
     void requestPermissions();
 
     // Pjsip when the app was built with PJSIP, otherwise Mock.
@@ -68,4 +69,5 @@ private:
     Diagnostics *m_diagnostics;
     PhoneController *m_phone;
     TrayController *m_tray;
+    Mobile *m_mobile;
 };

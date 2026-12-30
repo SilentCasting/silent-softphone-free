@@ -30,6 +30,12 @@ public:
     virtual RegistrationState registrationState() const = 0;
     virtual void registerAccount(const SipAccount &account) = 0;
     virtual void unregisterAccount() = 0;
+    // The device moved to another network (Wi-Fi, mobile data, VPN) and has a new address:
+    // reconnect, register again and move a running call over.
+    virtual void networkChanged() = 0;
+    // Without the microphone permission Android opens no sound device that records. With
+    // false the calls use only the speaker, so at least the other side can be heard.
+    virtual void setMicrophoneAllowed(bool allowed) = 0;
 
     // Returns the id of the new call, or -1 if it could not be started.
     virtual int makeCall(const QString &uri) = 0;

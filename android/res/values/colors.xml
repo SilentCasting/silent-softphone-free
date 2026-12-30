@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Ihor Martseniuk and Silent Softphone Free contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<resources>
+    <color name="accent">#2563EB</color>
+    <color name="icon_top">#5B9BFF</color>
+    <color name="icon_bottom">#1D4ED8</color>
+</resources>

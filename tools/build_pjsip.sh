@@ -7,6 +7,8 @@
 #   tools/build_pjsip.sh <absolute-install-prefix> [version]
 #
 # Runs on macOS (bash) and Windows (Git Bash + Visual Studio developer environment).
+# To build for Android instead, on Linux or macOS, set ANDROID_ABI (arm64-v8a or x86_64)
+# and ANDROID_NDK_ROOT.
 #
 # TLS and SRTP need OpenSSL: PJSIP's CMake build stubs out the native Schannel and
 # Apple backends. OpenSSL is built here as well, static and pinned, into
@@ -19,6 +21,8 @@ OPENSSL_VERSION="3.5.10" # long-term support release
 OPENSSL_SHA256="809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
 OPENSSL_PREFIX="$PREFIX/openssl"
 MACOS_TARGET="13.0"
+ANDROID_ABI="${ANDROID_ABI:-}"
+ANDROID_API="28" # the oldest Android that Qt 6.10 supports
 WORK="$(mktemp -d)"
 
 case "$(uname -s)" in
@@ -58,7 +62,18 @@ build_openssl() {
         nmake -nologo install_dev >> "$WORK/openssl.log" 2>&1 || { tail -n 60 "$WORK/openssl.log"; exit 1; }
     else
         export MACOSX_DEPLOYMENT_TARGET="$MACOS_TARGET" # ignored on other systems
-        ./Configure "${options[@]}" --libdir=lib \
+        local target=()
+        if [ -n "$ANDROID_ABI" ]; then
+            case "$ANDROID_ABI" in
+                arm64-v8a) target=(android-arm64) ;;
+                x86_64)    target=(android-x86_64) ;;
+                *) echo "error: unknown ANDROID_ABI '$ANDROID_ABI'" >&2; exit 1 ;;
+            esac
+            target+=("-D__ANDROID_API__=$ANDROID_API")
+            export ANDROID_NDK_ROOT
+            PATH="$(ls -d "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt/*/bin | head -n 1):$PATH"
+        fi
+        ./Configure ${target[@]+"${target[@]}"} "${options[@]}" --libdir=lib \
             --prefix="$OPENSSL_PREFIX" --openssldir="$OPENSSL_PREFIX/ssl"
         make -j"$(getconf _NPROCESSORS_ONLN)" build_libs > "$WORK/openssl.log" 2>&1 || { tail -n 60 "$WORK/openssl.log"; exit 1; }
         make install_dev >> "$WORK/openssl.log" 2>&1 || { tail -n 60 "$WORK/openssl.log"; exit 1; }
@@ -83,6 +98,14 @@ grep -q 'cfg->stun_map_use_stun2 = PJ_TRUE;' "$core" || { echo "error: STUN defa
 GENERATOR=()
 if [ "$WINDOWS" = 1 ]; then
     GENERATOR=(-G Ninja -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl)
+fi
+if [ -n "$ANDROID_ABI" ]; then
+    # Sound goes through Android's own AudioRecord and AudioTrack (PJSIP's JNI backend), so
+    # no Oboe library is needed. The NDK looks for libraries only under its root paths.
+    GENERATOR=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake"
+               -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM="android-$ANDROID_API"
+               -DANDROID_STL=c++_shared -DCMAKE_FIND_ROOT_PATH="$OPENSSL_PREFIX"
+               -DPJMEDIA_WITH_AUDIODEV_OBOE=OFF)
 fi
 
 # DTLS-SRTP has no CMake option. CMake adds these variables to its default flags.

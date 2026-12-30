@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Ihor Martseniuk and Silent Softphone Free contributors
+SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<resources>
+    <string name="app_name">Silent Softphone</string>
+    <string name="channel_service">Connection</string>
+    <string name="channel_incoming">Incoming calls</string>
+    <string name="channel_missed">Missed calls</string>
+    <string name="ready_for_calls">Ready for calls</string>
+    <string name="not_connected">Not connected</string>
+    <string name="incoming_call">Incoming call</string>
+    <string name="calling">Calling…</string>
+    <string name="call_in_progress">Call in progress</string>
+    <string name="call_on_hold">On hold</string>
+    <string name="missed_call">Missed call</string>
+    <string name="answer">Answer</string>
+    <string name="decline">Decline</string>
+    <string name="hang_up">Hang up</string>
+    <string name="quit">Quit</string>
+    <string name="stopped_title">Calls won\'t ring</string>
+    <string name="stopped_text">Silent Softphone was closed. Tap to open it again.</string>
+</resources>
