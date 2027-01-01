@@ -150,8 +150,13 @@ if(SILENTSOFTPHONE_WITH_PJSIP)
         if(EXISTS "${pjsip_openssl}/include/openssl/ssl.h")
             set(OPENSSL_ROOT_DIR "${pjsip_openssl}")
             set(OPENSSL_USE_STATIC_LIBS TRUE)
-            # The Android toolchain finds libraries only under these paths.
-            list(APPEND CMAKE_FIND_ROOT_PATH "${pjsip_openssl}")
+            if(ANDROID)
+                # The toolchain finds libraries only under these paths. FindOpenSSL also asks
+                # pkg-config, which must not describe the build machine's own OpenSSL: that one
+                # depends on libraries Android doesn't have.
+                list(APPEND CMAKE_FIND_ROOT_PATH "${pjsip_openssl}")
+                set(ENV{PKG_CONFIG_LIBDIR} "${pjsip_openssl}/lib/pkgconfig")
+            endif()
         endif()
     endif()
     find_package(Pj CONFIG QUIET)

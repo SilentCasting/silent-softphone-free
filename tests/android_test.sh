@@ -13,7 +13,8 @@ set -euo pipefail
 
 APK="${1:?usage: android_test.sh <debug.apk> [screenshot-dir]}"
 SCREENSHOTS="${2:-}"
-IMAGE="system-images;android-36;google_apis;x86_64"
+# Plain Android: Google's services keep a small machine busy for minutes after the first start.
+IMAGE="system-images;android-36;default;x86_64"
 PACKAGE="io.github.silentcasting.silentsoftphonefree"
 FILES="/data/data/$PACKAGE/files"
 PATH="$ANDROID_SDK_ROOT/platform-tools:$ANDROID_SDK_ROOT/emulator:$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
@@ -36,7 +37,7 @@ if ! adb get-state >/dev/null 2>&1; then
     export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$(mktemp -d)}"
     log="$ANDROID_AVD_HOME/emulator.log"
     echo no | avdmanager create avd --force -n test -k "$IMAGE" -d pixel_7 >/dev/null
-    emulator -avd test -memory 3072 -no-window -no-audio -no-boot-anim -no-snapshot \
+    emulator -avd test -cores 4 -memory 3072 -no-window -no-audio -no-boot-anim -no-snapshot \
         -gpu swiftshader_indirect > "$log" 2>&1 &
     EMULATOR_PID=$!
     wait_for_boot || { tail -n 40 "$log"; exit 1; }
@@ -45,7 +46,11 @@ if ! adb get-state >/dev/null 2>&1; then
 fi
 
 adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
-adb install -g "$APK" # -g: with the microphone and notification permissions
+for attempt in 1 2 3; do
+    adb install -g "$APK" && break # -g: with the microphone and notification permissions
+    if [ $attempt = 3 ]; then exit 1; fi
+    sleep 15
+done
 adb logcat -b crash -c
 
 # run <name> <seconds> <arguments>: starts the app and prints what it wrote until it quit.
@@ -61,12 +66,13 @@ run() {
         if [ $SECONDS -gt $deadline ]; then echo "$name did not finish in $timeout s"; break; fi
         sleep 1
     done
-    adb shell run-as "$PACKAGE" cat "files/$name.txt" | tr -d '\r' | tee "$RESULTS/$name.txt"
+    adb shell run-as "$PACKAGE" cat "files/$name.txt" | tr -d '\r' | tee "$RESULTS/$name.txt" \
+        || echo "$name wrote nothing"
 }
 
 RESULTS="$(mktemp -d)"
-run sip-check 60 "--sip-check"
-run smoke-test 120 "--smoke-test --screenshots $FILES/screenshots"
+run sip-check 120 "--sip-check"
+run smoke-test 180 "--smoke-test --screenshots $FILES/screenshots"
 
 if [ -n "$SCREENSHOTS" ]; then
     mkdir -p "$SCREENSHOTS"

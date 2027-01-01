@@ -102,9 +102,12 @@ fi
 if [ -n "$ANDROID_ABI" ]; then
     # Sound goes through Android's own AudioRecord and AudioTrack (PJSIP's JNI backend), so
     # no Oboe library is needed. The NDK looks for libraries only under its root paths.
+    # Without pkg-config, CMake's FindOpenSSL can't add what the build machine's own OpenSSL
+    # depends on (zstd, for example) to ours.
     GENERATOR=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake"
                -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM="android-$ANDROID_API"
                -DANDROID_STL=c++_shared -DCMAKE_FIND_ROOT_PATH="$OPENSSL_PREFIX"
+               -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=TRUE
                -DPJMEDIA_WITH_AUDIODEV_OBOE=OFF)
 fi
 

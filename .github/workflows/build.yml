@@ -203,7 +203,7 @@ jobs:
           echo "ANDROID_NDK_ROOT=$sdk/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           packages=("platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION")
           if [ "${{ matrix.type }}" = DEBUG ]; then
-            packages+=("emulator" "system-images;android-36;google_apis;x86_64")
+            packages+=("emulator" "system-images;android-36;default;x86_64")
           fi
           yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" >/dev/null
