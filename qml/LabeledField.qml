@@ -11,6 +11,7 @@ ColumnLayout {
     property alias text: field.text
     property alias placeholderText: field.placeholderText
     property alias echoMode: field.echoMode
+    property alias inputMethodHints: field.inputMethodHints
     // Shown under the field while not empty.
     property string errorText
 
@@ -28,6 +29,8 @@ ColumnLayout {
     TextField {
         id: field
         Layout.fillWidth: true
+        // Server names and numbers: a phone's keyboard must not correct or capitalize them.
+        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
     }
 
     Label {

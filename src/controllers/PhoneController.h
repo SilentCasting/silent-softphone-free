@@ -51,6 +51,11 @@ public:
     Q_INVOKABLE void playKeyTone(const QString &digit);
     Q_INVOKABLE void clearCallError();
 
+    // Signs the account off, or on again. A call that is running finishes first.
+    void setOnline(bool online);
+    void networkChanged();
+    void setMicrophoneAllowed(bool allowed);
+
 signals:
     void registrationChanged();
     void currentCallChanged();
@@ -84,6 +89,7 @@ private:
     CallTone m_tone = CallTone::None;
     // The user hung up the current call, so its end (e.g. 487 after CANCEL) is no error.
     bool m_localHangup = false;
+    bool m_online = true;
     // Account switched during a call; re-register once the call ends.
     bool m_registrationPending = false;
 };

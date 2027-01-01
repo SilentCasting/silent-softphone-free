@@ -23,10 +23,11 @@ ApplicationWindow {
     property bool startHidden: false
 
     // minimumHeight fits a call (call card + keypad + controls) in the compact layout.
+    // On a phone the window always fills the screen.
     width: 380
     height: 680
-    minimumWidth: 320
-    minimumHeight: 640
+    minimumWidth: Mobile.available ? 0 : 320
+    minimumHeight: Mobile.available ? 0 : 640
     visible: !startHidden
     title: qsTr("Silent Softphone Free")
     color: Theme.background
@@ -57,7 +58,16 @@ ApplicationWindow {
 
     // With a tray the window just hides on close and the app keeps taking calls,
     // unless the user turned that off. Without a tray, closing the last window quits.
-    onClosing: {
+    // On a phone this is the back button: to the first tab, then to the home screen.
+    onClosing: (close) => {
+        if (Mobile.available) {
+            close.accepted = false
+            if (window.currentTab !== 0 && !window.wide)
+                window.currentTab = 0
+            else
+                Mobile.moveToBackground()
+            return
+        }
         if (!Tray.available)
             return
         if (WindowSettings.closeToTray)
@@ -95,9 +105,31 @@ ApplicationWindow {
         }
     }
 
-    header: AppHeader {}
+    // Over the lock screen only the call itself is shown, not contacts, history or accounts.
+    Connections {
+        target: Mobile
+        function onLockedChanged() {
+            if (Mobile.locked)
+                window.currentTab = 0
+        }
+    }
 
-    IncomingCallWindow {}
+    header: AppHeader {
+        visible: !Mobile.locked
+    }
+
+    // A phone shows incoming calls as a system notification instead.
+    Loader {
+        active: !Mobile.available
+        sourceComponent: IncomingCallWindow {}
+    }
+
+    footer: NavBar {
+        visible: !window.wide && !Mobile.locked
+        tabs: window.tabs
+        currentIndex: window.currentTab
+        onSelected: (index) => window.currentTab = index
+    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -109,7 +141,7 @@ ApplicationWindow {
             spacing: 0
 
             DialerPage {
-                visible: window.wide || window.currentTab === 0
+                visible: window.wide || window.currentTab === 0 || Mobile.locked
                 Layout.fillHeight: true
                 Layout.fillWidth: !window.wide
                 Layout.preferredWidth: window.wide ? 360 : -1
@@ -123,7 +155,7 @@ ApplicationWindow {
             }
 
             ColumnLayout {
-                visible: window.wide || window.currentTab !== 0
+                visible: (window.wide || window.currentTab !== 0) && !Mobile.locked
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 0
@@ -147,14 +179,6 @@ ApplicationWindow {
                     SettingsPage {}
                 }
             }
-        }
-
-        NavBar {
-            visible: !window.wide
-            Layout.fillWidth: true
-            tabs: window.tabs
-            currentIndex: window.currentTab
-            onSelected: (index) => window.currentTab = index
         }
     }
 }

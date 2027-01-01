@@ -55,6 +55,8 @@ flowchart TB
 | `Diagnostics` | Log file location, "Open log folder", call simulation in mock mode |
 | `SmokeTest` | CI scenario: state-driven steps with timeouts, screenshots |
 | `runSipProbe()` | `--sip-probe`: `PjsipService` without the UI, driven by `tests/sip_test.py` |
+| `Permissions` | Microphone, notifications and other permissions on macOS and Android |
+| `Mobile` | Bridge to the Java part on Android; on the desktop it only says that it isn't there |
 
 ### QML API (`import SilentSoftphone.Core`)
 
@@ -72,6 +74,8 @@ flowchart TB
 | `Tray` | `TrayController` |
 | `WindowSettings` | `WindowSettings` |
 | `AutoStart` | `AutoStart` |
+| `Permissions` | `Permissions` |
+| `Mobile` | `Mobile` |
 
 ### PJSIP integration
 
@@ -104,6 +108,36 @@ flowchart TB
   switched on when it answers, so a dead server can't block the GUI thread during a call.
 - **Audio levels** come from `AudioMedia::getRxLevel/getTxLevel` of the call port, polled
   10 times a second. In pjsua2 "Rx" is bridge → call port, i.e. what we send.
+
+### Android
+
+The same C++ and QML, without the tray, autostart, Qt Widgets and the incoming call window.
+What only Android can do is in `android/src/` (Java); `Mobile` connects both sides through JNI.
+
+| Class (Java) | Responsibility |
+|---|---|
+| `Phone` | Meeting point of both sides: state of the call and the registration, calls between threads |
+| `PhoneActivity` | The app's only screen: lock screen, permission and file questions, "Answer" from a notification |
+| `CallService` | Foreground service that keeps the process, the CPU and, during a call, the Wi-Fi awake |
+| `Notifications` | Connection status, incoming, ongoing and missed calls |
+| `CallAudio` | Communication mode, audio focus, earpiece, speaker, headset, Bluetooth, proximity sensor |
+| `Ringer` | Ringtone and vibration, following the phone's ring mode |
+| `NetworkMonitor` | Reports a change of network, so that PJSIP reconnects and moves a running call |
+| `AppPermissions` | Status of the permissions and the questions to the user |
+
+- **Threads.** Qt runs on a thread of its own. `Phone` keeps its state on Android's UI thread;
+  calls in both directions are posted, never waited for.
+- **Background calls** need no server: the app stays registered. The service has the type
+  `specialUse` while it waits (Android 14+) and `phoneCall|microphone` during a call.
+- **Leaving the app.** Back goes to the first tab, then to the background. "Quit" in the
+  notification uses `QCoreApplication::exit()`, because `quit()` asks the window, which refuses to
+  close on a phone. The process then ends itself: running C++ destructors while Android's drawing
+  threads are alive crashes.
+- **Sound** goes through PJSIP's JNI backend (`AudioRecord`, `AudioTrack`). Without the microphone
+  permission that backend can't open the device, so calls use the speaker only. Key tones outside
+  a call come from Android's `ToneGenerator`: PJSIP would turn the microphone on for them.
+- **Certificates.** Qt for Android comes without OpenSSL, so `QSslCertificate` can't read anything.
+  The system's CAs and the user's own CA file are read with the OpenSSL that PJSIP uses.
 
 ## Українська
 
@@ -139,6 +173,8 @@ flowchart TB
 | `Diagnostics` | Розташування журналу, «Open log folder», симуляція дзвінка в mock-режимі |
 | `SmokeTest` | Сценарій для CI: кроки, що чекають стану з тайм-аутом, скріншоти |
 | `runSipProbe()` | `--sip-probe`: `PjsipService` без UI, яким керує `tests/sip_test.py` |
+| `Permissions` | Мікрофон, сповіщення та інші дозволи на macOS і Android |
+| `Mobile` | Міст до Java-частини на Android; на десктопі лише повідомляє, що її немає |
 
 ### QML API (`import SilentSoftphone.Core`)
 
@@ -175,3 +211,33 @@ Singleton-и ті самі, що в англійському розділі ви
   відповів, тож недоступний сервер не блокує GUI-потік під час дзвінка.
 - **Рівні звуку** — `AudioMedia::getRxLevel/getTxLevel` порту дзвінка, 10 разів на секунду.
   У pjsua2 «Rx» — це напрям міст → порт дзвінка, тобто те, що ми відправляємо.
+
+### Android
+
+Ті самі C++ і QML, але без трею, автозапуску, Qt Widgets і вікна вхідного дзвінка. Те, що вміє
+лише Android, лежить в `android/src/` (Java); `Mobile` з'єднує обидві частини через JNI.
+
+| Клас (Java) | Відповідальність |
+|---|---|
+| `Phone` | Місце зустрічі обох частин: стан дзвінка й реєстрації, виклики між потоками |
+| `PhoneActivity` | Єдиний екран застосунку: екран блокування, запити дозволів і файлів, «Answer» зі сповіщення |
+| `CallService` | Foreground service: не дає заснути процесу, процесору, а під час розмови й Wi-Fi |
+| `Notifications` | Стан з'єднання, вхідні, поточні та пропущені дзвінки |
+| `CallAudio` | Режим розмови, аудіофокус, розмовний динамік, гучний зв'язок, гарнітура, Bluetooth, датчик наближення |
+| `Ringer` | Мелодія й вібрація відповідно до режиму дзвінка телефона |
+| `NetworkMonitor` | Повідомляє про зміну мережі, щоб PJSIP перепідключився й переніс поточну розмову |
+| `AppPermissions` | Стан дозволів і запити до користувача |
+
+- **Потоки.** Qt працює у власному потоці. `Phone` тримає свій стан у UI-потоці Android; виклики в
+  обидва боки ставляться в чергу, і їх ніхто не чекає.
+- **Дзвінки у фоні** не потребують сервера: застосунок лишається зареєстрованим. Сервіс має тип
+  `specialUse`, поки чекає (Android 14+), і `phoneCall|microphone` під час розмови.
+- **Вихід.** «Назад» веде на першу вкладку, потім у фон. «Quit» у сповіщенні викликає
+  `QCoreApplication::exit()`, бо `quit()` питає вікно, а на телефоні воно відмовляється
+  закриватися. Далі процес завершує себе сам: деструктори C++ за живих потоків малювання Android
+  спричиняють аварію.
+- **Звук** іде через JNI-бекенд PJSIP (`AudioRecord`, `AudioTrack`). Без дозволу на мікрофон цей
+  бекенд не відкриває пристрій, тому дзвінки використовують лише динамік. Тони клавіш поза
+  розмовою дає `ToneGenerator` Android: PJSIP вмикав би заради них мікрофон.
+- **Сертифікати.** Qt для Android постачається без OpenSSL, тож `QSslCertificate` нічого не читає.
+  Системні CA і власний файл CA читає OpenSSL, який використовує PJSIP.

@@ -11,6 +11,7 @@
 #include "models/CallHistoryModel.h"
 #include "models/CodecModel.h"
 #include "models/ContactModel.h"
+#include "platform/Mobile.h"
 #include "platform/Permissions.h"
 #include "settings/AccountManager.h"
 #include "settings/CallSettings.h"
@@ -100,7 +101,12 @@ Application::Application(SipBackend backend, const QString &logFile, QObject *pa
     , m_diagnostics(new Diagnostics(qobject_cast<MockSipService *>(m_sip), logFile, this))
     , m_phone(new PhoneController(m_sip, m_accounts, m_callSettings, m_contacts, m_history, this))
     , m_tray(new TrayController(m_phone, m_accounts, this))
+    , m_mobile(new Mobile(m_phone, m_callSettings, m_permissions, m_filePicker, this))
 {
+    const auto updateMobileTheme = [this] { m_mobile->setTheme(m_theme->isDark(), m_theme->surface()); };
+    connect(m_theme, &ThemeManager::paletteChanged, this, updateMobileTheme);
+    updateMobileTheme();
+
     if (backend == SipBackend::Mock)
         seedDemoData(m_contacts, m_history);
 }
@@ -121,6 +127,7 @@ void Application::load(QQmlApplicationEngine &engine, bool startMinimized)
     qmlRegisterSingletonInstance(uri, 1, 0, "AutoStart", m_autoStart);
     qmlRegisterSingletonInstance(uri, 1, 0, "Permissions", m_permissions);
     qmlRegisterSingletonInstance(uri, 1, 0, "FilePicker", m_filePicker);
+    qmlRegisterSingletonInstance(uri, 1, 0, "Mobile", m_mobile);
     qmlRegisterUncreatableType<CallSession>(uri, 1, 0, "CallSession",
                                             QStringLiteral("Calls are created by PhoneController"));
 

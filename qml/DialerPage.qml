@@ -14,6 +14,46 @@ Item {
     readonly property bool alerting: inCall && call.state === CallSession.Alerting
     readonly property bool connected: inCall && (call.state === CallSession.Active || call.state === CallSession.Held)
 
+    // Something the app may not do and what that means, with a button to change it.
+    component PermissionWarning: Rectangle {
+        id: warning
+
+        property alias iconName: warningIcon.name
+        property alias text: warningText.text
+        signal fixRequested()
+
+        Layout.fillWidth: true
+        implicitHeight: warningRow.implicitHeight + 16
+        radius: 10
+        color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.12)
+
+        RowLayout {
+            id: warningRow
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 8
+
+            Icon {
+                id: warningIcon
+                size: 18
+                color: Theme.danger
+            }
+
+            Label {
+                id: warningText
+                Layout.fillWidth: true
+                color: Theme.text
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+
+            Button {
+                text: qsTr("Fix")
+                onClicked: warning.fixRequested()
+            }
+        }
+    }
+
     function isDialKey(text) {
         return text.length === 1 && "0123456789*#".indexOf(text) >= 0
     }
@@ -23,7 +63,8 @@ Item {
             Phone.sendDtmf(key)
         } else {
             numberField.insert(numberField.cursorPosition, key)
-            numberField.forceActiveFocus()
+            if (!Mobile.available) // focus would open the phone's keyboard over the dial pad
+                numberField.forceActiveFocus()
             Phone.playKeyTone(key)
         }
     }
@@ -51,38 +92,20 @@ Item {
         spacing: 16
 
         // Without the microphone calls still connect, but the other side hears nothing.
-        Rectangle {
-            visible: Permissions.supported && Permissions.microphone === "denied"
-            Layout.fillWidth: true
-            implicitHeight: micWarning.implicitHeight + 16
-            radius: 10
-            color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.12)
+        PermissionWarning {
+            visible: Permissions.supported && (Permissions.microphone === "denied"
+                                               || (Mobile.available && Permissions.microphone !== "granted"))
+            iconName: "mic_off"
+            text: qsTr("Microphone access is off, so the other side can't hear you.")
+            onFixRequested: Permissions.requestMicrophone()
+        }
 
-            RowLayout {
-                id: micWarning
-                anchors.fill: parent
-                anchors.margins: 8
-                spacing: 8
-
-                Icon {
-                    name: "mic_off"
-                    size: 18
-                    color: Theme.danger
-                }
-
-                Label {
-                    Layout.fillWidth: true
-                    text: qsTr("Microphone access is off, so the other side can't hear you.")
-                    color: Theme.text
-                    font.pixelSize: 12
-                    wrapMode: Text.WordWrap
-                }
-
-                Button {
-                    text: qsTr("Fix")
-                    onClicked: Permissions.requestMicrophone()
-                }
-            }
+        PermissionWarning {
+            visible: Mobile.available && Mobile.backgroundCalls && !root.inCall
+                     && Permissions.notifications !== "granted"
+            iconName: "error"
+            text: qsTr("Notifications are off, so you won't see who calls while the app is in the background.")
+            onFixRequested: Permissions.requestNotifications()
         }
 
         // Why the last call didn't start or was rejected, e.g. the sound device could not
@@ -155,6 +178,7 @@ Item {
                 placeholderText: qsTr("Number or SIP URI")
                 font.pixelSize: 20
                 horizontalAlignment: TextInput.AlignHCenter
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
                 onAccepted: root.dialEntered()
                 Keys.onPressed: (event) => {
                     if (root.isDialKey(event.text))
@@ -193,7 +217,12 @@ Item {
 
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            spacing: 28
+            spacing: speakerButton.visible ? 20 : 28
+
+            AudioRouteButton {
+                id: speakerButton
+                visible: root.inCall && !root.alerting && Mobile.audioRoutes.length > 1
+            }
 
             CallActionButton {
                 visible: root.connected

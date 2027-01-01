@@ -47,8 +47,11 @@ under its own license.
 | Speex (bundled with PJSIP) | Codec, echo canceller, resampler | BSD-3-Clause, Xiph.Org Foundation and others |
 | GSM 06.10 1.0.12 (bundled with PJSIP) | GSM codec | Permissive license, Jutta Degener and Carsten Bormann, TU Berlin |
 | libresample 1.7 (bundled with PJSIP) | Sample-rate conversion | LGPL-2.1-or-later |
-| WebRTC audio processing (bundled with PJSIP, Windows) | Echo cancellation | BSD-3-Clause, The WebRTC project authors |
+| WebRTC audio processing (bundled with PJSIP, Windows and Android) | Echo cancellation | BSD-3-Clause, The WebRTC project authors |
 | libyuv (bundled with PJSIP) | Built with PJSIP; not used (no video) | BSD-3-Clause, The LibYuv Project Authors |
+| LLVM C++ runtime `libc++_shared` (Android) | C++ standard library, from the Android NDK | Apache-2.0 with LLVM exceptions |
+| [AndroidX](https://developer.android.com/jetpack/androidx) Core and the libraries it needs (Android) | Used by Qt, and for sharing the log file | Apache-2.0, The Android Open Source Project |
+| Kotlin standard library and coroutines (Android) | Needed by AndroidX | Apache-2.0, JetBrains |
 | Microsoft Visual C++ runtime (Windows) | Redistributable libraries, shipped unmodified next to the app | Microsoft Visual Studio license terms |
 | [Material Design icons](https://github.com/google/material-design-icons) | Icon shapes in `qml/Icon.qml` and the app icon | Apache-2.0, Google |
 

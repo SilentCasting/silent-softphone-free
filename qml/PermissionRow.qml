@@ -25,9 +25,11 @@ RowLayout {
         spacing: 1
 
         Label {
+            Layout.fillWidth: true // wraps on a narrow screen instead of widening the form
             text: root.title
             color: Theme.text
             font.weight: Font.DemiBold
+            wrapMode: Text.WordWrap
         }
 
         Label {
@@ -43,7 +45,7 @@ RowLayout {
     Label {
         visible: root.showStatus
         text: root.status === "granted" ? qsTr("Allowed")
-            : root.status === "denied" ? qsTr("Not allowed")
+            : root.status === "denied" || Mobile.available ? qsTr("Not allowed") // Android can ask twice
             : qsTr("Not asked yet")
         color: root.status === "granted" ? Theme.success
              : root.status === "denied" ? Theme.danger

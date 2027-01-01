@@ -7,6 +7,7 @@
 #include "core/SipStatus.h"
 #include "models/CallHistoryModel.h"
 #include "models/ContactModel.h"
+#include "platform/Mobile.h"
 #include "settings/AccountManager.h"
 #include "settings/CallSettings.h"
 
@@ -84,10 +85,29 @@ void PhoneController::registerAccount()
     m_registrationPending = false;
 
     const SipAccount account = m_accounts->current();
-    if (account.isValid())
+    if (account.isValid() && m_online)
         m_sip->registerAccount(account);
     else
         m_sip->unregisterAccount();
+}
+
+void PhoneController::setOnline(bool online)
+{
+    if (m_online == online)
+        return;
+    m_online = online;
+    registerAccount();
+}
+
+void PhoneController::networkChanged()
+{
+    if (m_online)
+        m_sip->networkChanged();
+}
+
+void PhoneController::setMicrophoneAllowed(bool allowed)
+{
+    m_sip->setMicrophoneAllowed(allowed);
 }
 
 void PhoneController::dial(const QString &number)
@@ -148,7 +168,10 @@ void PhoneController::sendDtmf(const QString &digit)
 
 void PhoneController::playKeyTone(const QString &digit)
 {
-    if (m_settings->keyTones() && isDtmfDigit(digit))
+    if (!m_settings->keyTones() || !isDtmfDigit(digit))
+        return;
+    // Between calls the SIP stack would turn a phone's microphone on just to play a tone.
+    if (m_call || !Mobile::playKeyTone(digit.at(0)))
         m_sip->playKeyTone(digit.at(0));
 }
 
@@ -158,7 +181,8 @@ void PhoneController::updateCallTone()
 {
     CallTone tone = CallTone::None;
     if (m_call) {
-        if (m_call->state() == CallSession::Alerting && m_settings->ringtone())
+        // A phone rings with its own ringtone and vibration (platform/Mobile).
+        if (m_call->state() == CallSession::Alerting && m_settings->ringtone() && !Mobile::ringsByItself())
             tone = CallTone::Incoming;
         else if (m_call->state() == CallSession::Ringing)
             tone = CallTone::Ringback;

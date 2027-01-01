@@ -3,7 +3,7 @@
 
 cmake_minimum_required(VERSION 3.21)
 
-project(SilentSoftphoneFree VERSION 0.3.0 LANGUAGES CXX)
+project(SilentSoftphoneFree VERSION 0.4.0 LANGUAGES CXX)
 if(APPLE)
     enable_language(OBJCXX) # macOS permission prompts (src/platform/Permissions_mac.mm)
 endif()
@@ -11,8 +11,12 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Network Quick QuickControls2 Widgets)
-qt_standard_project_setup(REQUIRES 6.5)
+# 6.9 brought SafeArea, which keeps the content clear of a phone's status bar and camera.
+find_package(Qt6 6.9 REQUIRED COMPONENTS Network Quick QuickControls2)
+if(NOT ANDROID)
+    find_package(Qt6 6.9 REQUIRED COMPONENTS Widgets) # the tray icon and the file dialog
+endif()
+qt_standard_project_setup(REQUIRES 6.9)
 
 qt_add_executable(SilentSoftphoneFree
     src/main.cpp
@@ -53,11 +57,11 @@ qt_add_executable(SilentSoftphoneFree
     src/settings/WindowSettings.h
     src/settings/WindowSettings.cpp
     src/ui/FilePicker.h
-    src/ui/FilePicker.cpp
+    src/ui/StatusIcon.h
+    src/ui/StatusIcon.cpp
     src/ui/ThemeManager.h
     src/ui/ThemeManager.cpp
     src/ui/TrayController.h
-    src/ui/TrayController.cpp
 )
 
 qt_add_qml_module(SilentSoftphoneFree
@@ -74,6 +78,7 @@ qt_add_qml_module(SilentSoftphoneFree
         qml/LevelMeter.qml
         qml/AppComboBox.qml
         qml/AppCheckBox.qml
+        qml/AudioRouteButton.qml
         qml/PermissionRow.qml
         qml/CallActionButton.qml
         qml/IncomingCallWindow.qml
@@ -106,13 +111,30 @@ elseif(APPLE)
     target_sources(SilentSoftphoneFree PRIVATE ${APP_ICNS})
 endif()
 
-# Privacy permissions: native on macOS, a no-op elsewhere.
-target_sources(SilentSoftphoneFree PRIVATE src/platform/Permissions.h)
+# Privacy permissions: native on macOS and Android, a no-op elsewhere.
+target_sources(SilentSoftphoneFree PRIVATE src/platform/Mobile.h src/platform/Permissions.h)
 if(APPLE)
     target_sources(SilentSoftphoneFree PRIVATE src/platform/Permissions_mac.mm)
     target_link_libraries(SilentSoftphoneFree PRIVATE "-framework AVFoundation" "-framework UserNotifications")
+elseif(ANDROID)
+    target_sources(SilentSoftphoneFree PRIVATE src/platform/Permissions_android.cpp)
 else()
     target_sources(SilentSoftphoneFree PRIVATE src/platform/Permissions.cpp)
+endif()
+
+# A phone has no tray, windows or folders; it has background calls and audio routes instead.
+if(ANDROID)
+    target_sources(SilentSoftphoneFree PRIVATE
+        src/platform/Mobile_android.cpp
+        src/ui/TrayController_none.cpp
+    )
+else()
+    target_sources(SilentSoftphoneFree PRIVATE
+        src/platform/Mobile.cpp
+        src/ui/FilePicker.cpp
+        src/ui/TrayController.cpp
+    )
+    target_link_libraries(SilentSoftphoneFree PRIVATE Qt6::Widgets)
 endif()
 
 target_include_directories(SilentSoftphoneFree PRIVATE src)
@@ -128,6 +150,13 @@ if(SILENTSOFTPHONE_WITH_PJSIP)
         if(EXISTS "${pjsip_openssl}/include/openssl/ssl.h")
             set(OPENSSL_ROOT_DIR "${pjsip_openssl}")
             set(OPENSSL_USE_STATIC_LIBS TRUE)
+            if(ANDROID)
+                # The toolchain finds libraries only under these paths. FindOpenSSL also asks
+                # pkg-config, which must not describe the build machine's own OpenSSL: that one
+                # depends on libraries Android doesn't have.
+                list(APPEND CMAKE_FIND_ROOT_PATH "${pjsip_openssl}")
+                set(ENV{PKG_CONFIG_LIBDIR} "${pjsip_openssl}/lib/pkgconfig")
+            endif()
         endif()
     endif()
     find_package(Pj CONFIG QUIET)
@@ -147,7 +176,7 @@ if(SILENTSOFTPHONE_WITH_PJSIP)
                 target_link_directories(SilentSoftphoneFree PRIVATE "${OPENSSL_ROOT_DIR}/lib")
             endif()
         endif()
-        target_link_libraries(SilentSoftphoneFree PRIVATE Pj::pjsua2)
+        target_link_libraries(SilentSoftphoneFree PRIVATE Pj::pjsua2 OpenSSL::Crypto)
     elseif(SILENTSOFTPHONE_REQUIRE_PJSIP)
         message(FATAL_ERROR "PJSIP not found (set Pj_DIR)")
     else()
@@ -170,6 +199,19 @@ set_target_properties(SilentSoftphoneFree PROPERTIES
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}
 )
 
+# The Java classes, the manifest and the icons are in android/. A higher version code is what
+# lets Android install one version over another.
+math(EXPR ANDROID_VERSION_CODE
+    "${PROJECT_VERSION_MAJOR} * 10000 + ${PROJECT_VERSION_MINOR} * 100 + ${PROJECT_VERSION_PATCH}")
+set_target_properties(SilentSoftphoneFree PROPERTIES
+    QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/android
+    QT_ANDROID_PACKAGE_NAME io.github.silentcasting.silentsoftphonefree
+    QT_ANDROID_VERSION_NAME ${PROJECT_VERSION}
+    QT_ANDROID_VERSION_CODE ${ANDROID_VERSION_CODE}
+    QT_ANDROID_MIN_SDK_VERSION 28
+    QT_ANDROID_TARGET_SDK_VERSION 36
+)
+
 # macOS users see the bundle name: "Silent Softphone Free.app".
 if(APPLE)
     set_target_properties(SilentSoftphoneFree PROPERTIES OUTPUT_NAME "Silent Softphone Free")
@@ -179,10 +221,11 @@ target_link_libraries(SilentSoftphoneFree PRIVATE
     Qt6::Network
     Qt6::Quick
     Qt6::QuickControls2
-    Qt6::Widgets
 )
 
-install(TARGETS SilentSoftphoneFree
-    BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+if(NOT ANDROID) # there the "apk" target makes the package
+    install(TARGETS SilentSoftphoneFree
+        BUNDLE DESTINATION .
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()

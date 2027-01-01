@@ -6,10 +6,10 @@
 
 ### Goal
 
-A light, native SIP softphone for Windows and macOS: a compact window, fast dialing, few clicks,
-and a modern look with light and dark themes. Free and open source.
+A light, native SIP softphone for Windows, macOS and Android: a compact window, fast dialing,
+few clicks, and a modern look with light and dark themes. Free and open source.
 
-### Done (v0.1–v0.3)
+### Done (v0.1–v0.4)
 
 - SIP registration over UDP, TCP and TLS; multiple accounts with one active
 - Encrypted audio (SRTP); SIP proxy and STUN server per account
@@ -24,7 +24,9 @@ and a modern look with light and dark themes. Free and open source.
 - Tray icon with status and missed calls, close to tray, start with the system
 - Light, dark and system themes; adaptive layout
 - SIP log file
-- CI for Windows and macOS with an automated smoke test and screenshots
+- Android version, installed from an APK file: calls in the background and over the lock screen,
+  earpiece, speaker, headset and Bluetooth
+- CI for Windows, macOS and Android with an automated smoke test and screenshots
 
 ### Next
 
@@ -54,10 +56,10 @@ and a modern look with light and dark themes. Free and open source.
 
 ### Мета
 
-Легкий нативний SIP softphone для Windows і macOS: компактне вікно, швидкий набір, мінімум
-кліків і сучасний вигляд зі світлою та темною темами. Безкоштовний і з відкритим кодом.
+Легкий нативний SIP softphone для Windows, macOS і Android: компактне вікно, швидкий набір,
+мінімум кліків і сучасний вигляд зі світлою та темною темами. Безкоштовний і з відкритим кодом.
 
-### Зроблено (v0.1–v0.3)
+### Зроблено (v0.1–v0.4)
 
 - Реєстрація SIP через UDP, TCP і TLS; кілька акаунтів, один активний
 - Шифрування звуку (SRTP); SIP-проксі та STUN-сервер для кожного акаунта
@@ -72,7 +74,9 @@ and a modern look with light and dark themes. Free and open source.
 - Іконка в треї зі статусом і пропущеними, закриття в трей, автозапуск
 - Світла, темна та системна теми; адаптивний макет
 - SIP-журнал у файл
-- CI для Windows і macOS з автоматичним smoke-тестом і скріншотами
+- Версія для Android, що встановлюється з файлу APK: дзвінки у фоні та поверх екрана блокування,
+  динамік біля вуха, гучний зв'язок, навушники й Bluetooth
+- CI для Windows, macOS і Android з автоматичним smoke-тестом і скріншотами
 
 ### Далі
 

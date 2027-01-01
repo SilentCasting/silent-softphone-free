@@ -92,14 +92,26 @@ Item {
                         Layout.fillWidth: true
                         spacing: 2
 
-                        Label {
+                        RowLayout {
                             Layout.fillWidth: true
-                            text: row.name || row.number
-                            color: row.kind === "missed" ? Theme.danger : Theme.text
-                            font.pixelSize: 14
-                            elide: Text.ElideRight
+                            spacing: 8
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: row.name || row.number
+                                color: row.kind === "missed" ? Theme.danger : Theme.text
+                                font.pixelSize: 14
+                                elide: Text.ElideRight
+                            }
+
+                            Label {
+                                text: row.timeText
+                                color: Theme.textMuted
+                                font.pixelSize: 12
+                            }
                         }
 
+                        // A failed call has no duration, so its status gets the rest of the line.
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 8
@@ -121,24 +133,13 @@ Item {
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
                             }
-                        }
-                    }
 
-                    ColumnLayout {
-                        spacing: 2
-
-                        Label {
-                            Layout.alignment: Qt.AlignRight
-                            text: row.timeText
-                            color: Theme.textMuted
-                            font.pixelSize: 12
-                        }
-
-                        Label {
-                            Layout.alignment: Qt.AlignRight
-                            text: row.durationText
-                            color: Theme.textMuted
-                            font.pixelSize: 12
+                            Label {
+                                visible: row.durationText.length > 0
+                                text: row.durationText
+                                color: Theme.textMuted
+                                font.pixelSize: 12
+                            }
                         }
                     }
 

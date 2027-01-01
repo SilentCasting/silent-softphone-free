@@ -14,13 +14,13 @@ Rectangle {
     property bool topBorder: true
     signal selected(int index)
 
-    implicitHeight: 62
+    implicitHeight: 62 + SafeArea.margins.bottom // below: the phone's own navigation bar
     color: Theme.surface
 
     Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
-        y: root.topBorder ? 0 : parent.height - height
+        y: root.topBorder ? 0 : root.height - height
         height: 1
         color: Theme.border
     }
@@ -28,6 +28,7 @@ Rectangle {
     RowLayout {
         anchors.fill: parent
         anchors.margins: 6
+        anchors.bottomMargin: 6 + root.SafeArea.margins.bottom
         spacing: 4
 
         Repeater {
